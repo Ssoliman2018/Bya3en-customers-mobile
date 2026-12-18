@@ -20,32 +20,43 @@ import { Chip } from '@/components/ui/Chip';
 import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
-import { type LinkSummary, fmt } from '@/features/seller/demo';
+import { type LinkSummary, fmt } from '@/features/seller/ledger';
 import { LinkCard } from '@/features/seller/LinkCard';
 import { useLinkProduct } from '@/features/seller/linkgen/api';
 import { ProductPicker } from '@/features/seller/linkgen/ProductPicker';
-import { QrCode } from '@/features/seller/linkgen/QrCode';
 import {
   type ShareChannel,
   linkDisplay,
+  LinkError,
+  type LinkChannel,
   linkUrl,
-  newLinkCode,
+  createLink,
   promoCaption,
-  productHash,
   shareToChannel,
   useSellerCode,
   useSellerLinks,
 } from '@/features/seller/links';
 import { MembershipBanner } from '@/features/seller/membership/Banner';
 import { useMembership } from '@/features/seller/membership/model';
-import { SD, SimTag, STATUS } from '@/features/seller/ui';
+import { SD, STATUS } from '@/features/seller/ui';
 import { copyText } from '@/lib/clipboard';
 import { commissionEgp } from '@/lib/productCard';
-import { useSellerLinksStore } from '@/store/sellerLinks';
 import { colors, fonts } from '@/theme';
 
-const CAMPAIGNS = ['واتساب', 'فيسبوك', 'تيليجرام', 'إنستجرام', 'جروب العيلة'];
-const CHANNELS: { key: ShareChannel; label: string; bg: string; logo: string }[] = [
+const CAMPAIGNS: [LinkChannel, string][] = [
+  ['whatsapp', 'واتساب'],
+  ['facebook', 'فيسبوك'],
+  ['instagram', 'إنستجرام'],
+  ['telegram', 'تيليجرام'],
+  ['tiktok', 'تيك توك'],
+  ['copy', 'أي مكان تاني'],
+];
+const CHANNELS: {
+  key: ShareChannel;
+  label: string;
+  bg: string;
+  logo: string;
+}[] = [
   { key: 'whatsapp', label: 'شارك على واتساب', bg: '#25A244', logo: 'W' },
   { key: 'facebook', label: 'شارك على فيسبوك', bg: '#1877F2', logo: 'f' },
   { key: 'telegram', label: 'شارك على تيليجرام', bg: '#229ED9', logo: 'T' },
@@ -58,15 +69,13 @@ export default function LinkGeneratorScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const paramId = params.id ?? null;
   const sellerCode = useSellerCode();
-  const allLinks = useSellerLinks();
-  const addLink = useSellerLinksStore((s) => s.add);
-  const generatedCount = useSellerLinksStore((s) => s.links.length);
+  const { links: allLinks } = useSellerLinks();
   const [toast, showToast] = useToast();
   const membership = useMembership();
 
   const [productId, setProductId] = useState<string | null>(paramId);
   const [prevParam, setPrevParam] = useState(paramId);
-  const [camp, setCamp] = useState(CAMPAIGNS[0]);
+  const [camp, setCamp] = useState<LinkChannel>(CAMPAIGNS[0][0]);
   const [state, setState] = useState<GenState>('idle');
   const [code, setCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -100,30 +109,31 @@ export default function LinkGeneratorScreen() {
     scroll.current?.scrollTo({ y: 0, animated: true });
   };
 
-  const generate = () => {
+  const generate = async () => {
     if (!p || state === 'busy') return;
-    if (membership.state === 'expired') {
-      router.navigate('/membership-expired');
-      return;
-    }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setState('busy');
-    later(() => {
-      const next = newLinkCode(p.id, generatedCount, sellerCode);
-      addLink({
-        code: next,
-        productId: p.id,
-        productName: p.nameAr,
-        imageUrl: p.imageUrl,
-        camp,
-        createdAt: new Date().toISOString(),
-      });
-      setCode(next);
+    try {
+      const link = await createLink(p.id, camp);
+      setCode(link.code);
       setState('done');
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showToast('لينكك اتولّد (تجريبي). انسخه أو شاركه على طول.');
-      later(() => scroll.current?.scrollTo({ y: Math.max(0, resultY.current - 60), animated: true }), 80);
-    }, 900);
+      showToast(
+        link.isNew ? 'لينكك جاهز. انسخه أو شاركه على طول.' : 'ده لينكك لنفس المنتج والقناة، ضغطاته وطلباته محفوظة.',
+      );
+      later(
+        () =>
+          scroll.current?.scrollTo({
+            y: Math.max(0, resultY.current - 60),
+            animated: true,
+          }),
+        80,
+      );
+    } catch (e) {
+      setState('idle');
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      showToast(e instanceof LinkError ? e.message : 'ما قدرناش نعمل اللينك، جرّب تاني.');
+    }
   };
 
   const copyResult = async () => {
@@ -166,14 +176,13 @@ export default function LinkGeneratorScreen() {
         <View style={styles.shText}>
           <Text style={styles.h1}>مولّد اللينكات</Text>
           <Text style={styles.sub}>
-            لينك خاص بيك عليه كود <Text style={styles.num}>{sellerCode}</Text>
+            لينك خاص بيك لكل منتج وقناة · حسابك <Text style={styles.num}>{sellerCode}</Text>
           </Text>
         </View>
       </View>
 
       <ScrollView ref={scroll} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <SimTag />
-        {membership.state === 'expired' ? <MembershipBanner membership={membership} /> : null}
+        {membership.state === 'expiring' ? <MembershipBanner membership={membership} /> : null}
 
         <View style={[styles.card3, styles.first]}>
           {product.isLoading || !p ? (
@@ -224,12 +233,12 @@ export default function LinkGeneratorScreen() {
           <Text style={styles.h3}>هتشاركه فين؟</Text>
           <Text style={styles.cap}>بيساعدك تعرف أنهي مكان بيجيب مبيعات أكتر.</Text>
           <View style={styles.camp}>
-            {CAMPAIGNS.map((c) => (
+            {CAMPAIGNS.map(([c, label]) => (
               <Chip
                 key={c}
                 dark
                 small
-                label={c}
+                label={label}
                 on={camp === c}
                 onPress={() => {
                   void Haptics.selectionAsync();
@@ -241,7 +250,7 @@ export default function LinkGeneratorScreen() {
           </View>
           {state !== 'done' ? (
             <Pressable
-              onPress={generate}
+              onPress={() => void generate()}
               disabled={!p || state === 'busy'}
               accessibilityRole="button"
               style={({ pressed }) => [styles.gen, !p && styles.genDisabled, pressed && styles.pressed]}>
@@ -271,7 +280,7 @@ export default function LinkGeneratorScreen() {
               <Text style={styles.h3}>لينكك جاهز</Text>
               <View style={[styles.badge, { backgroundColor: STATUS.available.bg }]}>
                 <Icon name="wallet" size={13} color={STATUS.available.fg} strokeWidth={2} />
-                <Text style={[styles.badgeText, { color: STATUS.available.fg }]}>شغّال (تجريبي)</Text>
+                <Text style={[styles.badgeText, { color: STATUS.available.fg }]}>شغّال</Text>
               </View>
             </View>
 
@@ -289,9 +298,6 @@ export default function LinkGeneratorScreen() {
             </DashedBox>
 
             <View style={styles.qrw}>
-              <View style={styles.qrb} accessibilityLabel="QR تجريبي">
-                <QrCode seed={(productHash(p.id) % 1000) * 7 + code.length} size={116} />
-              </View>
               <View style={styles.sharegrid}>
                 {CHANNELS.map((ch) => (
                   <Pressable
@@ -305,15 +311,6 @@ export default function LinkGeneratorScreen() {
                     <Text style={styles.sbtnText}>{ch.label}</Text>
                   </Pressable>
                 ))}
-                <Pressable
-                  onPress={() => showToast('حفظ الـ QR لسه تجريبي في النسخة دي')}
-                  style={({ pressed }) => [styles.sbtn, { backgroundColor: SD.surface3 }, pressed && styles.pressed]}
-                  accessibilityRole="button">
-                  <View style={styles.sbtnLogo}>
-                    <Icon name="download" size={14} color="#FFFFFF" strokeWidth={2.2} />
-                  </View>
-                  <Text style={styles.sbtnText}>احفظ الـ QR</Text>
-                </Pressable>
               </View>
             </View>
 
@@ -322,7 +319,7 @@ export default function LinkGeneratorScreen() {
               <Text style={styles.ghostText}>ولّد لينك تاني</Text>
             </Pressable>
             <Text style={[styles.cap, styles.note]}>
-              لينك تجريبي مش شغّال فعلياً. في النسخة الحقيقية أي طلب خلال 7 أيام من آخر ضغطة هيتحسب لك.
+              أي طلب خلال 7 أيام من آخر ضغطة على لينكك بيتحسب لك، والعميل بياخد خصم اللينك. ضغطاتك إنت مش بتتحسب.
             </Text>
           </Animated.View>
         ) : null}

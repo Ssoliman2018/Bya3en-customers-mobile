@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/ui/Icon';
-import { fmt } from '@/features/seller/demo';
+import { fmt } from '@/features/seller/ledger';
 import { type Membership, PACKAGES, type Tier, TIER_COLORS, TIER_NAMES } from '@/features/seller/membership/model';
 import { type CtaHandlers, PackageCta } from '@/features/seller/membership/PackageCta';
 import { SD } from '@/features/seller/ui';
@@ -59,8 +59,8 @@ const QUESTIONS: ['ch' | 'prod' | 'exp', string][] = [
 const SAME: [string, string][] = [
   ['نسبة العمولة', 'بتتحدد حسب المنتج، مش حسب الباقة'],
   ['أسعار المنتجات', 'بتحددها بياعين والتاجر'],
-  ['إتاحة العمولة', '14 يوم بعد التسليم'],
-  ['أقل سحب', '200 EGP بنفس الطرق'],
+  ['إتاحة العمولة', 'بعد فترة الإرجاع من التسليم'],
+  ['أقل سحب', 'واحد لكل الباقات وبنفس الطرق'],
   ['أرباحك المكتسبة', 'محفوظة حتى لو العضوية انتهت'],
 ];
 

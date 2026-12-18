@@ -8,25 +8,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
-import { PrCard, PrRow, PrToggle, VerifiedBadge } from '@/features/seller/account/parts';
+import { useSession } from '@/features/account/session';
+import { PrCard, PrRow, PrToggle } from '@/features/seller/account/parts';
 import { ProfileHero } from '@/features/seller/account/ProfileHero';
-import { EditProfileSheet, LogoutSheet } from '@/features/seller/account/Sheets';
-import { exitSellMode } from '@/features/seller/api';
-import { dshort, useSellerLedger } from '@/features/seller/demo';
-import { DEMO_SELLER_CODE, useSellerLinks } from '@/features/seller/links';
-import { MembershipChip, ModeSwitch, SD, STATUS, SimTag } from '@/features/seller/ui';
-import { payoutAccounts, useWithdrawals } from '@/features/seller/withdraw';
+import { EditProfileSheet, LogoutSheet, PayoutSheet } from '@/features/seller/account/Sheets';
+import { exitSellMode, loadSellerProfile } from '@/features/seller/api';
+import { dshort, useSellerLedger } from '@/features/seller/ledger';
+import { useSellerLinks } from '@/features/seller/links';
+import { MembershipChip, ModeSwitch, SD, STATUS } from '@/features/seller/ui';
+import { WithdrawError, payoutAccounts, useUpdatePayout, useWithdrawals } from '@/features/seller/withdraw';
 import { PayoutMethodList, WithdrawalRow } from '@/features/seller/WithdrawParts';
 import { copyText } from '@/lib/clipboard';
+import { supabase } from '@/lib/supabase';
 import { type PayoutMethod, useSellerStore } from '@/store/seller';
 import { type SellerChannel, type SellerNotif, useSellerSettings } from '@/store/sellerSettings';
 import { colors, fonts } from '@/theme';
 
-const DEMO = { name: 'أحمد محمود', phone: '010 1234 5482', governorate: 'القاهرة', joinedAt: new Date(2026, 6, 2) };
-
 const NOTIFS: [SellerNotif, string, string][] = [
   ['newc', 'عمولة جديدة', 'أول ما حد يطلب من لينكك'],
-  ['avail', 'عمولة بقت متاحة', 'لما فترة الـ 14 يوم تخلص'],
+  ['avail', 'عمولة بقت متاحة', 'لما فترة الإرجاع تخلص'],
   ['wd', 'حالة طلب السحب', 'موافقة، تحويل، أو رفض'],
   ['hot', 'منتجات بعمولة عالية', 'ترشيحات أسبوعية لمنتجات تكسّب'],
   ['weekly', 'ملخص أسبوعي', 'ضغطات وطلبات وأرباح الأسبوع'],
@@ -48,17 +48,13 @@ const CANNOT = [
 const FAQS: [string, string][] = [
   [
     'إزاي العمولة بتتحسب؟',
-    'العمولة نسبة من سعر المنتج بعد الخصم ومن غير مصاريف الشحن. النسبة بتظهر على كل منتج قبل ما تولّد اللينك.',
+    'العمولة نسبة من سعر المنتج الأصلي، من غير الشحن ورسوم الخدمة. النسبة بتظهر على كل منتج قبل ما تولّد اللينك، ولو القطعة اترجعت عمولتها بتتلغي.',
   ],
   [
     'إمتى الطلب يتحسب لي؟',
     'لو العميل اشترى خلال 7 أيام من آخر ضغطة على لينك بيّاع. لو ضغط على لينك بيّاع تاني بعدك، الطلب بيتحسب للتاني.',
   ],
-  [
-    'ليه عمولتي متوقفة؟',
-    'لو العميل فتح نزاع أو طلب استرجاع، العمولة بتتوقف لحد ما الإدارة تراجع. هتلاقي السبب مكتوب تحت العمولة.',
-  ],
-  ['السحب بياخد وقت قد إيه؟', 'فودافون كاش وإنستاباي خلال 24 ساعة من الموافقة، والتحويل البنكي من 2 لـ 3 أيام عمل.'],
+  ['السحب بياخد وقت قد إيه؟', 'المحفظة وإنستاباي خلال 24 ساعة من موافقة الإدارة، ورقم العملية بيظهر في سجل السحب.'],
 ];
 
 const SUPPORT_EMAIL = 'support@bayya3een.app';
@@ -66,21 +62,25 @@ const SUPPORT_EMAIL = 'support@bayya3een.app';
 export default function SellerAccountScreen() {
   const insets = useSafeAreaInsets();
   const profile = useSellerStore((s) => s.profile);
-  const updateProfile = useSellerStore((s) => s.updateProfile);
+  const email = useSession()?.user.email ?? null;
   const settings = useSellerSettings();
   const { ledger } = useSellerLedger();
-  const links = useSellerLinks();
+  const { links } = useSellerLinks();
+  const payout = useUpdatePayout();
+  const [changingPayout, setChangingPayout] = useState(false);
+  const [payoutError, setPayoutError] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [toast, showToast] = useToast();
   const [editing, setEditing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [faq, setFaq] = useState<number | null>(null);
 
-  const code = profile?.code ?? DEMO_SELLER_CODE;
-  const name = profile?.name ?? DEMO.name;
-  const phone = profile?.phoneMasked ?? DEMO.phone;
-  const governorate = profile?.governorate ?? DEMO.governorate;
+  const code = profile?.code ?? '';
+  const name = profile?.name ?? '';
+  const phone = profile?.phoneMasked ?? '';
+  const governorate = profile?.governorate ?? '';
   const defMethod = profile?.payoutMethod ?? 'vf';
-  const since = dshort(profile ? new Date(profile.joinedAt) : DEMO.joinedAt);
+  const since = profile ? dshort(new Date(profile.joinedAt)) : '';
   const withdrawals = useWithdrawals().history.slice(0, 4);
 
   const accounts = payoutAccounts(profile);
@@ -89,9 +89,35 @@ export default function SellerAccountScreen() {
   const copy = async (text: string, done: string) => {
     if (await copyText(text)) showToast(done);
   };
-  const pickMethod = (m: PayoutMethod) => {
+  const pickMethod = (_m: PayoutMethod) => {
     void Haptics.selectionAsync();
-    updateProfile({ payoutMethod: m });
+    setPayoutError(null);
+    setChangingPayout(true);
+  };
+  const savePayout = async (v: { method: PayoutMethod; account: string }) => {
+    setPayoutError(null);
+    try {
+      await payout.mutateAsync(v);
+      setChangingPayout(false);
+      showToast('اتغيّر حساب السحب');
+    } catch (e) {
+      setPayoutError(e instanceof WithdrawError ? e.message : 'ما قدرناش نغيّر الحساب، جرّب تاني.');
+    }
+  };
+  const saveProfile = async (v: { name: string; governorate: string }) => {
+    setSavingProfile(true);
+    const { error } = await supabase.rpc('update_my_affiliate_profile', {
+      p_name: v.name,
+      p_governorate: v.governorate,
+    });
+    setSavingProfile(false);
+    if (error) {
+      showToast(error.message === 'invalid_name' ? 'اكتب اسمك بالكامل.' : 'ما قدرناش نحفظ، جرّب تاني.');
+      return;
+    }
+    await loadSellerProfile();
+    setEditing(false);
+    showToast('اتحفظت بياناتك');
   };
   const logout = () => {
     setLoggingOut(false);
@@ -111,8 +137,6 @@ export default function SellerAccountScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <SimTag />
-
         <ProfileHero
           name={name}
           level="بيّاع برونزي"
@@ -129,37 +153,38 @@ export default function SellerAccountScreen() {
 
         <PrCard title="البيانات الشخصية" link={{ label: 'تعديل', onPress: () => setEditing(true) }}>
           <PrRow label="الاسم" value={name} />
-          <PrRow label="رقم الموبايل" value={phone} latin extra={<VerifiedBadge />} />
+          <PrRow label="رقم الموبايل" value={phone} latin />
           <PrRow label="المحافظة" value={governorate} />
-          <PrRow label="البريد الإلكتروني" value="مش متضاف" muted onPress={soon('إضافة البريد')} />
+          <PrRow label="البريد الإلكتروني" value={email ?? '—'} latin />
           <Text style={styles.capBottom}>لتغيير رقم الموبايل لازم تكلّم الدعم عشان نتأكد إنه إنت.</Text>
         </PrCard>
 
-        <PrCard title="طرق السحب" cap="اضغط على أي طريقة عشان تخليها الافتراضية.">
+        <PrCard title="حساب السحب" cap="فلوسك بتتحوّل على الحساب ده بس.">
           <PayoutMethodList selected={defMethod} accounts={accounts} onSelect={pickMethod} variant="default" />
           <Pressable
-            onPress={soon('إضافة طريقة سحب')}
+            onPress={() => pickMethod(defMethod)}
             style={({ pressed }) => [styles.ghostBtn, pressed && styles.pressed]}>
-            <Icon name="plus" size={16} color={SD.ink} strokeWidth={2} />
-            <Text style={styles.ghostText}>أضف طريقة سحب</Text>
+            <Icon name="wallet" size={16} color={SD.ink} strokeWidth={2} />
+            <Text style={styles.ghostText}>غيّر حساب السحب</Text>
           </Pressable>
         </PrCard>
 
-        <PrCard title="سجل السحب" link={{ label: 'طلب سحب', onPress: () => router.navigate('/withdraw') }}>
-          {withdrawals.map((w, i) => (
-            <WithdrawalRow key={w.id} w={w} last={i === withdrawals.length - 1} />
-          ))}
+        <PrCard
+          title="سجل السحب"
+          link={{
+            label: 'طلب سحب',
+            onPress: () => router.navigate('/withdraw'),
+          }}>
+          {withdrawals.length ? (
+            withdrawals.map((w, i) => <WithdrawalRow key={w.id} w={w} last={i === withdrawals.length - 1} />)
+          ) : (
+            <Text style={styles.capBottom}>لسه ما طلبتش سحب.</Text>
+          )}
         </PrCard>
 
         <PrCard title="إعدادات الحساب">
           <PrRow label="اللغة" value="العربية (مصر)" onPress={soon('تغيير اللغة')} />
           <PrRow label="كلمة السر" value="••••••••" latin onPress={soon('تغيير كلمة السر')} />
-          <PrToggle
-            label="التحقق بخطوتين"
-            hint="كود على الموبايل عند تسجيل الدخول أو طلب السحب"
-            on={settings.twofa}
-            onToggle={() => settings.toggle('twofa')}
-          />
           <PrToggle
             label="اخفي الأرصدة في اللوحة"
             hint="مفيد لو بتفتح التطبيق قدام حد"
@@ -265,7 +290,7 @@ export default function SellerAccountScreen() {
         </Pressable>
 
         <DashedBox color={SD.borderStrong} radius={14} strokeWidth={1} style={styles.footNote}>
-          <Text style={styles.footText}>Bayya3een Prototype v0.3 · كل البيانات تجريبية · مفيش حساب حقيقي.</Text>
+          <Text style={styles.footText}>اختيارات الإشعارات محفوظة على الموبايل ده بس لحد ما الإشعارات تتوصّل.</Text>
         </DashedBox>
       </ScrollView>
 
@@ -276,10 +301,16 @@ export default function SellerAccountScreen() {
         phone={phone}
         onClose={() => setEditing(false)}
         onSave={(v) => {
-          updateProfile(v);
-          setEditing(false);
-          showToast('اتحفظت بياناتك');
+          if (!savingProfile) void saveProfile(v);
         }}
+      />
+      <PayoutSheet
+        visible={changingPayout}
+        method={defMethod}
+        busy={payout.isPending}
+        error={payoutError}
+        onClose={() => setChangingPayout(false)}
+        onSave={(v) => void savePayout(v)}
       />
       <LogoutSheet visible={loggingOut} onClose={() => setLoggingOut(false)} onConfirm={logout} />
       {toast}

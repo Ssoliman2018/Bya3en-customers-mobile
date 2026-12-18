@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { fmt } from '@/features/seller/demo';
+import { fmt } from '@/features/seller/ledger';
 import { type Membership, PACKAGES, TIER_COLORS } from '@/features/seller/membership/model';
 import { type CtaHandlers, PackageCta } from '@/features/seller/membership/PackageCta';
 import { SD } from '@/features/seller/ui';
@@ -38,15 +38,27 @@ export function PackageCards({ membership, onWhy, ...cta }: Props) {
                 <Icon name="crown" size={18} color={c1} strokeWidth={2} />
                 <Text style={styles.tnText}>{p.name}</Text>
               </View>
-              <View>
+              {p.price > 0 ? (
+                <View>
+                  <Text style={styles.pr}>
+                    <Text style={styles.prBig}>{fmt(p.price)}</Text> EGP
+                  </Text>
+                  <Text style={styles.prSmall}>/ 3 شهور</Text>
+                </View>
+              ) : (
                 <Text style={styles.pr}>
-                  <Text style={styles.prBig}>{fmt(p.price)}</Text> EGP
+                  <Text style={styles.prBig}>مجانية</Text>
                 </Text>
-                <Text style={styles.prSmall}>/ 3 شهور</Text>
-              </View>
+              )}
             </View>
             <Text style={styles.per}>
-              ≈ <Text style={styles.num}>{fmt(Math.round(p.price / 3))}</Text> EGP في الشهر
+              {p.price > 0 ? (
+                <>
+                  ≈ <Text style={styles.num}>{fmt(Math.round(p.price / 3))}</Text> EGP في الشهر
+                </>
+              ) : (
+                'من غير مدة ولا دفع'
+              )}
             </Text>
             <View style={styles.ul}>
               {p.features.map((f) => (

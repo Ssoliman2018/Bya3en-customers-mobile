@@ -3,8 +3,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { fmt } from '@/features/seller/demo';
-import { promoStats } from '@/features/seller/links';
+import { fmt } from '@/features/seller/ledger';
 import { SD } from '@/features/seller/ui';
 import { commissionEgp } from '@/lib/productCard';
 import { colors, fonts } from '@/theme';
@@ -19,7 +18,6 @@ type Props = {
 };
 
 export const PromoteCard = memo(function PromoteCard({ product: p, hot, onOpen, onGenerate, onShare }: Props) {
-  const stats = promoStats(p);
   return (
     <Pressable
       onPress={() => onOpen(p)}
@@ -44,8 +42,7 @@ export const PromoteCard = memo(function PromoteCard({ product: p, hot, onOpen, 
           <Text style={styles.ernValue}>{fmt(commissionEgp(p))} EGP</Text>
         </View>
         <Text style={styles.st}>
-          تحويل <Text style={styles.num}>{stats.conv.toFixed(1)}%</Text> ·{' '}
-          <Text style={styles.num}>{stats.promoters}</Text> بيّاع بيروّجوه
+          نصيبك <Text style={styles.num}>{p.commissionRate}%</Text> من سعر المنتج
         </Text>
         <View style={styles.bt}>
           <Pressable

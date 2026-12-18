@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { dshort } from '@/features/seller/demo';
+import { dshort } from '@/features/seller/ledger';
 import { AFFILIATE_GRACE_DAYS, type Membership, useMembership } from '@/features/seller/membership/model';
 import { STATUS } from '@/features/seller/ui';
 import { fonts } from '@/theme';
@@ -45,13 +45,23 @@ function Shell({
 export function MembershipBanner({ membership }: { membership?: Membership }) {
   const live = useMembership();
   const m = membership ?? live;
+  // A paid package that ended in the last two weeks: say so once, links keep working on Starter.
+  if (m.free && m.lapsed?.recent)
+    return (
+      <Shell
+        tone="warn"
+        title={`باقة ${m.lapsed.name} خلصت`}
+        body="رجعت لـ Starter المجانية. لينكاتك وعمولاتك شغّالة عادي."
+        onPress={() => router.navigate('/membership-expired')}
+      />
+    );
   if (m.state === 'active') return null;
   if (m.state === 'expiring')
     return (
       <Shell
         tone="warn"
         title={`عضويتك ${m.name} بتخلص بعد ${m.daysLeft} يوم`}
-        body="جدّد عشان تفضل تولّد لينكات جديدة."
+        body="جدّد عشان تفضل معاك أدواتها. لو خلصت بترجع لـ Starter، ولينكاتك وعمولاتك زي ما هي."
         onPress={() => router.navigate('/membership')}
       />
     );
@@ -71,7 +81,7 @@ export function LinkModeNote() {
   if (m.state !== 'expired') return null;
   const text =
     m.linkMode === 'grace'
-      ? `لينكاتك القديمة شغّالة بعمولة لحد ${dshort(m.graceUntil)} (فترة سماح ${AFFILIATE_GRACE_DAYS} أيام). بعدها هتفتح المنتجات بس من غير عمولة لحد ما تجدد.`
+      ? `لينكاتك القديمة شغّالة بعمولة لحد ${m.graceUntil ? dshort(m.graceUntil) : ''} (فترة سماح ${AFFILIATE_GRACE_DAYS} أيام). بعدها هتفتح المنتجات بس من غير عمولة لحد ما تجدد.`
       : 'لينكاتك القديمة بتفتح المنتجات للعملاء عادي، بس الطلبات الجديدة مش هتتحسب لك عمولة لحد ما تجدد.';
   return (
     <Shell

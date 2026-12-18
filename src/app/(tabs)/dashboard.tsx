@@ -11,21 +11,24 @@ import { AnalyticsBody } from '@/features/seller/dashboard/Analytics';
 import { BalanceHero } from '@/features/seller/dashboard/BalanceHero';
 import { DashHeader } from '@/features/seller/dashboard/DashHeader';
 import { QuickActions, StatTiles } from '@/features/seller/dashboard/StatTiles';
-import { fmt, ledgerTotals, useSellerLedger } from '@/features/seller/demo';
+import { fmt, ledgerTotals, useSellerLedger } from '@/features/seller/ledger';
 import { MembershipBanner } from '@/features/seller/membership/Banner';
 import { LockCard } from '@/features/seller/membership/LockCard';
 import { activeTier, useMembership } from '@/features/seller/membership/model';
 import { RichText } from '@/features/seller/onboarding/parts';
-import { Accordion, MembershipChip, SD, SimTag } from '@/features/seller/ui';
+import { Accordion, MembershipChip, SD } from '@/features/seller/ui';
 import { useWithdrawals } from '@/features/seller/withdraw';
 import { useSellerStore } from '@/store/seller';
 import { useSellerSettings } from '@/store/sellerSettings';
 import { fonts } from '@/theme';
 
-const RULES: [IconName, string][] = [
-  ['link', 'الطلب بيتحسب لك لو العميل اشترى خلال **7 أيام** من آخر ضغطة مؤهلة على لينكك.'],
-  ['clock', 'العمولة بتبقى **متاحة بعد 14 يوم** من التسليم لو الطلب متلغاش أو اترجع أو عليه نزاع.'],
-  ['wallet', 'أقل مبلغ للسحب **200 EGP** على فودافون كاش أو إنستاباي أو تحويل بنكي.'],
+const rules = (holdDays: number, min: number): [IconName, string][] => [
+  [
+    'link',
+    'الطلب بيتحسب لك لو العميل اشترى خلال **7 أيام** من آخر ضغطة على لينكك، ولو ضغط على لينك بيّاع تاني بعدك بيتحسب للتاني.',
+  ],
+  ['clock', `العمولة بتبقى **متاحة بعد ${holdDays} يوم** من التسليم، لو الطلب ما اتلغاش وما فيش طلب إرجاع مفتوح.`],
+  ['wallet', `أقل مبلغ للسحب **${fmt(min)} EGP** على محفظة موبايل أو إنستاباي، بعد موافقة الإدارة.`],
 ];
 
 export default function SellerDashboardScreen() {
@@ -67,7 +70,6 @@ export default function SellerDashboardScreen() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={SD.muted} />
         }>
-        <SimTag />
         <MembershipChip onPress={() => router.navigate('/membership')} />
         <MembershipBanner />
 
@@ -149,14 +151,16 @@ export default function SellerDashboardScreen() {
               )}
             </Accordion>
 
-            <Accordion icon="shield" title="قواعد العمولة" summary="7 أيام للإحالة · 14 يوم للإتاحة · سحب من 200">
-              {RULES.map(([icon, text]) => (
+            <Accordion
+              icon="shield"
+              title="قواعد العمولة"
+              summary={`7 أيام للإحالة · ${ledger.balance.holdDays} يوم للإتاحة · سحب من ${fmt(ledger.balance.minWithdraw)}`}>
+              {rules(ledger.balance.holdDays, ledger.balance.minWithdraw).map(([icon, text]) => (
                 <View key={icon} style={styles.rule}>
                   <Icon name={icon} size={18} color={SD.earn} strokeWidth={2} />
                   <RichText text={text} style={styles.ruleText} boldStyle={{ color: SD.ink }} />
                 </View>
               ))}
-              <Text style={styles.cap}>قواعد مؤقتة للنموذج التجريبي وقابلة للتعديل من لوحة الإدارة.</Text>
             </Accordion>
           </>
         )}

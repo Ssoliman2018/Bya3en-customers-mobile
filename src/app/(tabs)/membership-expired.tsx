@@ -5,9 +5,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/Icon';
-import { dshort, fmt, ledgerTotals, useSellerLedger } from '@/features/seller/demo';
-import { AFFILIATE_GRACE_DAYS, useMembership } from '@/features/seller/membership/model';
-import { SD, STATUS, SimTag } from '@/features/seller/ui';
+import { dshort, fmt, ledgerTotals, useSellerLedger } from '@/features/seller/ledger';
+import { PACKAGES, useMembership } from '@/features/seller/membership/model';
+import { SD, STATUS } from '@/features/seller/ui';
 import { colors, fonts } from '@/theme';
 
 function Rule({ off, children }: { off?: boolean; children: React.ReactNode }) {
@@ -19,10 +19,12 @@ function Rule({ off, children }: { off?: boolean; children: React.ReactNode }) {
   );
 }
 
-/** Prototype `Mexp()`: what keeps working and what pauses after the affiliate membership lapses. */
+/** After a paid package ends: back on Starter, what keeps working and what only the paid package had. */
 export default function MembershipExpiredScreen() {
   const insets = useSafeAreaInsets();
   const m = useMembership();
+  const lapsedName = m.lapsed?.name ?? 'Pro';
+  const lapsedPkg = PACKAGES.find((p) => p.name === lapsedName) ?? PACKAGES[1];
   const { ledger } = useSellerLedger();
   const t = useMemo(() => (ledger ? ledgerTotals(ledger) : null), [ledger]);
   const earned = t ? t.pending + t.confirmed + t.available : 0;
@@ -40,21 +42,21 @@ export default function MembershipExpiredScreen() {
           <Icon name="back" size={24} color={SD.ink} strokeWidth={2} />
         </Pressable>
         <View style={styles.shText}>
-          <Text style={styles.h1}>عضويتك انتهت</Text>
+          <Text style={styles.h1}>باقتك المدفوعة خلصت</Text>
           <Text style={styles.sub}>إيه اللي شغّال وإيه اللي متوقف</Text>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <SimTag />
-
         <View style={[styles.card3, styles.expc]}>
           <View style={styles.ico}>
             <Icon name="alert" size={30} color={STATUS.cancelled.fg} strokeWidth={2} />
           </View>
           <Text style={[styles.h3, styles.center]}>
-            عضوية <Text style={styles.latin}>{m.name}</Text> انتهت {dshort(m.end)}
+            باقة <Text style={styles.latin}>{lapsedName}</Text> خلصت
+            {m.lapsed ? ` ${dshort(m.lapsed.end)}` : ''}
           </Text>
+          <Text style={[styles.cap, styles.center]}>إنت دلوقتي على Starter المجانية، ولينكاتك شغّالة عادي.</Text>
           <Text style={[styles.cap, styles.center]}>جدّد عشان ترجع تولّد لينكات جديدة.</Text>
         </View>
 
@@ -71,39 +73,32 @@ export default function MembershipExpiredScreen() {
           <Rule>
             <Text style={styles.bold}>سجل العمولات والطلبات</Text> متاح بالكامل.
           </Rule>
-          {m.linkMode === 'grace' ? (
-            <Rule>
-              <Text style={styles.bold}>لينكاتك القديمة</Text> شغّالة بعمولة لحد {dshort(m.graceUntil)} (فترة سماح).
-            </Rule>
-          ) : null}
+          <Rule>
+            <Text style={styles.bold}>كل لينكاتك</Text> شغّالة، وأي طلب جديد منها بيتحسب لك بنفس النسبة.
+          </Rule>
         </View>
 
         <View style={styles.card3}>
-          <Text style={styles.h3}>متوقف لحد ما تجدد</Text>
-          <Rule off>
-            <Text style={styles.bold}>توليد لينكات جديدة</Text>
-          </Rule>
-          {m.linkMode === 'paused' ? (
-            <Rule off>
-              <Text style={styles.bold}>عمولات من لينكاتك القديمة:</Text> اللينكات بتفتح المنتجات للعملاء، بس الطلبات
-              الجديدة مش بتتحسب لك.
-            </Rule>
-          ) : null}
+          <Text style={styles.h3}>متوقف لحد ما تشترك تاني</Text>
           <Rule off>
             <Text style={styles.bold}>التحليلات المتقدمة وأدوات الترويج</Text> بتاعة الباقة
           </Rule>
           <Text style={styles.policy}>
-            السياسة دي بتحددها بياعين وممكن تتغيّر. حالياً: سماح {AFFILIATE_GRACE_DAYS} أيام وبعدين إيقاف العمولات
-            الجديدة.
+            نسبة العمولة ثابتة حسب المنتج في كل الباقات، فرجوعك لـ Starter ما بيقللش أرباحك.
           </Text>
         </View>
 
         <View style={styles.actions}>
           <Pressable
-            onPress={() => router.navigate({ pathname: '/membership-checkout', params: { mode: 'renew' } })}
+            onPress={() =>
+              router.navigate({
+                pathname: '/membership-checkout',
+                params: { mode: 'new', pkg: lapsedPkg.id },
+              })
+            }
             style={({ pressed }) => [styles.btn, styles.earn, pressed && styles.pressed]}>
             <Icon name="ret" size={18} color={colors.navy} strokeWidth={2} />
-            <Text style={[styles.btnText, { color: colors.navy }]}>جدّد {m.name}</Text>
+            <Text style={[styles.btnText, { color: colors.navy }]}>اشترك في {lapsedName} تاني</Text>
           </Pressable>
           <Pressable
             onPress={() => router.navigate({ pathname: '/packages', params: { view: 'table' } })}

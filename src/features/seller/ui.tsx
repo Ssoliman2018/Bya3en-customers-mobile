@@ -4,7 +4,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon, type IconName } from '@/components/ui/Icon';
-import { type CommissionStatus, dshort } from '@/features/seller/demo';
+import { type CommissionStatus, dshort } from '@/features/seller/ledger';
 import { useMembership } from '@/features/seller/membership/model';
 import { colors, fonts } from '@/theme';
 
@@ -55,8 +55,15 @@ export function SimTag({ text = 'بيانات تجريبية · مفيش فلو�
 /** Prototype `mchip()`: current tier and how long it has left; opens عضويتي. */
 export function MembershipChip({ onPress }: { onPress: () => void }) {
   const m = useMembership();
-  const label =
-    m.state === 'expired' ? 'منتهية' : m.state === 'expiring' ? `باقي ${m.daysLeft} يوم` : `لحد ${dshort(m.end)}`;
+  const label = m.free
+    ? 'مجانية'
+    : m.state === 'expired'
+      ? 'منتهية'
+      : m.state === 'expiring'
+        ? `باقي ${m.daysLeft} يوم`
+        : m.end
+          ? `لحد ${dshort(m.end)}`
+          : '';
   return (
     <Pressable
       onPress={onPress}

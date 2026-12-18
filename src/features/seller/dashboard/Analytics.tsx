@@ -13,7 +13,7 @@ import {
   fmt,
   ledgerTotals,
   pctChange,
-} from '@/features/seller/demo';
+} from '@/features/seller/ledger';
 import { SD } from '@/features/seller/ui';
 import type { ProductCardData } from '@/types/product';
 import { colors, fonts } from '@/theme';

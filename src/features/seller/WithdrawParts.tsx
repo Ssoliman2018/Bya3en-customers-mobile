@@ -1,17 +1,17 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { type Withdrawal, dshort, fmt } from '@/features/seller/demo';
+import { type Withdrawal, dshort, fmt } from '@/features/seller/ledger';
 import { SD, STATUS } from '@/features/seller/ui';
 import { PAYOUT_HINT } from '@/features/seller/withdraw';
-import { PAYOUT_METHODS, type PayoutMethod } from '@/store/seller';
+import { PAYOUT_METHODS, type PayoutMethod, REGISTER_PAYOUT_METHODS } from '@/store/seller';
 import { colors, fonts } from '@/theme';
 
 const WD_LABEL: Record<Withdrawal['status'], string> = {
   pending: 'قيد المراجعة',
   confirmed: 'اتوافق',
   withdrawn: 'اتحوّل',
-  cancelled: 'اترفض',
+  cancelled: 'اتلغى',
 };
 
 export function WithdrawalStatusBadge({ status }: { status: Withdrawal['status'] }) {
@@ -40,6 +40,12 @@ export function WithdrawalRow({ w, last }: { w: Withdrawal; last?: boolean }) {
           {dshort(w.date)}
           {w.paid ? ` · اتحوّل ${dshort(w.paid)}` : ''}
         </Text>
+        {w.account ? <Text style={styles.wdMeta}>على {w.account}</Text> : null}
+        {w.reference ? (
+          <Text style={styles.wdMeta}>
+            رقم العملية <Text style={styles.num}>{w.reference}</Text>
+          </Text>
+        ) : null}
         {w.reason ? <Text style={[styles.wdMeta, { color: STATUS.cancelled.fg }]}>{w.reason}</Text> : null}
       </View>
       <View style={styles.wdAmt}>
@@ -62,7 +68,7 @@ type ListProps = {
 export function PayoutMethodList({ selected, accounts, onSelect, variant }: ListProps) {
   return (
     <View style={styles.methods}>
-      {(Object.keys(PAYOUT_METHODS) as PayoutMethod[]).map((k) => {
+      {REGISTER_PAYOUT_METHODS.map((k) => {
         const m = PAYOUT_METHODS[k];
         const on = selected === k;
         return (
@@ -80,7 +86,7 @@ export function PayoutMethodList({ selected, accounts, onSelect, variant }: List
                 <Text style={styles.mthName}>{m.name}</Text>
                 {variant === 'default' && on ? (
                   <View style={styles.dflt}>
-                    <Text style={styles.dfltText}>الافتراضية</Text>
+                    <Text style={styles.dfltText}>الحالي</Text>
                   </View>
                 ) : null}
               </View>

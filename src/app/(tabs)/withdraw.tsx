@@ -18,18 +18,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
-import { fmt } from '@/features/seller/demo';
-import { SD, STATUS, SimTag } from '@/features/seller/ui';
+import { fmt } from '@/features/seller/ledger';
+import { SD, STATUS } from '@/features/seller/ui';
 import {
-  MIN_WITHDRAWAL,
   PAYOUT_HINT,
-  nextWithdrawalId,
+  type RequestedWithdrawal,
+  WithdrawError,
   payoutAccounts,
+  useCancelWithdrawal,
+  useRequestWithdrawal,
   useWithdrawals,
 } from '@/features/seller/withdraw';
 import { PayoutMethodList, WithdrawalRow, WithdrawalStatusBadge } from '@/features/seller/WithdrawParts';
 import { PAYOUT_METHODS, type PayoutMethod, useSellerStore } from '@/store/seller';
-import { type WithdrawalRequest, useWithdrawalsStore } from '@/store/withdrawals';
 import { colors, fonts } from '@/theme';
 
 const QUICK = [200, 500, 1000];
@@ -38,12 +39,14 @@ const QUICK = [200, 500, 1000];
 export default function WithdrawScreen() {
   const insets = useSafeAreaInsets();
   const profile = useSellerStore((s) => s.profile);
-  const { ready, available, reqPending, history } = useWithdrawals();
-  const requestCount = useWithdrawalsStore((s) => s.requests.length);
+  const { ready, available, owed, reqPending, minWithdraw, pending, history } = useWithdrawals();
+  const request = useRequestWithdrawal();
+  const cancel = useCancelWithdrawal();
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState<PayoutMethod>(profile?.payoutMethod ?? 'vf');
+  // Money goes to the one account on file; it's changed from حسابي.
+  const method: PayoutMethod = profile?.payoutMethod ?? 'vf';
   const [reviewing, setReviewing] = useState(false);
-  const [done, setDone] = useState<WithdrawalRequest | null>(null);
+  const [done, setDone] = useState<RequestedWithdrawal | null>(null);
   const [toast, showToast] = useToast();
   const scroll = useRef<ScrollViewInstance>(null);
 
@@ -51,32 +54,44 @@ export default function WithdrawScreen() {
   const amt = Number(amount) || 0;
   const error = !amount
     ? null
-    : amt < MIN_WITHDRAWAL
-      ? `أقل مبلغ للسحب ${MIN_WITHDRAWAL} EGP`
+    : amt < minWithdraw
+      ? `أقل مبلغ للسحب ${fmt(minWithdraw)} EGP`
       : amt > available
         ? `المبلغ أكبر من رصيدك المتاح (${fmt(available)} EGP)`
         : null;
-  const ok = !!amount && !error;
+  const hasAccount = !!profile?.payoutAccount;
+  const ok = !!amount && !error && !pending && hasAccount && !request.isPending;
 
   const pickMethod = (m: PayoutMethod) => {
+    if (m === method) return;
     void Haptics.selectionAsync();
-    setMethod(m);
+    showToast('حساب السحب واحد بس. تقدر تغيّره من حسابي.');
   };
 
-  const submit = () => {
-    const r: WithdrawalRequest = {
-      id: nextWithdrawalId(history.length + requestCount),
-      amount: amt,
-      method,
-      createdAt: new Date().toISOString(),
-    };
-    useWithdrawalsStore.getState().add(r);
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setReviewing(false);
-    setAmount('');
-    setDone(r);
-    scroll.current?.scrollTo({ y: 0, animated: false });
-    showToast('طلب السحب اتبعت (تجريبي)');
+  const submit = async () => {
+    try {
+      const r = await request.mutateAsync(amt);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setReviewing(false);
+      setAmount('');
+      setDone(r);
+      scroll.current?.scrollTo({ y: 0, animated: false });
+      showToast('طلب السحب اتبعت');
+    } catch (e) {
+      setReviewing(false);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      showToast(e instanceof WithdrawError ? e.message : 'ما قدرناش نبعت الطلب، جرّب تاني.');
+    }
+  };
+
+  const cancelPending = async () => {
+    if (!pending) return;
+    try {
+      await cancel.mutateAsync(pending.uuid);
+      showToast('اتلغى طلب السحب ورجع المبلغ لرصيدك');
+    } catch (e) {
+      showToast(e instanceof WithdrawError ? e.message : 'ما قدرناش نلغي الطلب.');
+    }
   };
 
   const leave = (go: () => void) => {
@@ -101,7 +116,7 @@ export default function WithdrawScreen() {
           <Text style={styles.h1}>{done ? 'طلب السحب' : 'اسحب أرباحك'}</Text>
           {done ? null : (
             <Text style={styles.sub}>
-              أقل مبلغ <Text style={styles.num}>{MIN_WITHDRAWAL} EGP</Text> · مفيش رسوم في النموذج
+              أقل مبلغ <Text style={styles.num}>{fmt(minWithdraw)} EGP</Text> · من غير رسوم
             </Text>
           )}
         </View>
@@ -113,8 +128,6 @@ export default function WithdrawScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-          <SimTag />
-
           {done ? (
             <View style={styles.card3}>
               <View style={styles.doneHero}>
@@ -128,20 +141,20 @@ export default function WithdrawScreen() {
                 </Text>
               </View>
               <View style={styles.wsum}>
-                <SumRow label="رقم الطلب" value={done.id} />
+                <SumRow label="رقم الطلب" value={done.code} />
                 <View style={styles.sumRow}>
                   <Text style={styles.sumLabel}>الحالة</Text>
                   <WithdrawalStatusBadge status="pending" />
                 </View>
-                <SumRow label="على" value={accounts[done.method]} />
+                <SumRow label="على" value={done.account} />
                 <SumRow label="رصيدك المتاح دلوقتي" value={`${fmt(available)} EGP`} last />
               </View>
-              <Text style={styles.cap}>تحويل تجريبي: مفيش فلوس حقيقية اتحركت.</Text>
+              <Text style={styles.cap}>بعد التحويل هتلاقي رقم العملية في سجل السحب.</Text>
               <View style={styles.row2}>
                 <Pressable
-                  onPress={() => setDone(null)}
+                  onPress={() => leave(() => router.navigate('/earnings'))}
                   style={({ pressed }) => [styles.btnSm, styles.secondary, pressed && styles.pressed]}>
-                  <Text style={[styles.btnText, { color: SD.accent }]}>طلب سحب تاني</Text>
+                  <Text style={[styles.btnText, { color: SD.accent }]}>أرباحي</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => leave(() => router.navigate('/dashboard'))}
@@ -170,6 +183,39 @@ export default function WithdrawScreen() {
                   </View>
                 ) : null}
               </View>
+
+              {owed > 0 ? (
+                <View style={styles.provnote}>
+                  <Text style={styles.provText}>
+                    عليك <Text style={styles.num}>{fmt(owed)} EGP</Text> من مرتجع جه بعد سحب قديم، وبيتخصم من عمولاتك
+                    الجاية.
+                  </Text>
+                </View>
+              ) : null}
+
+              {pending ? (
+                <View style={styles.card3}>
+                  <Text style={styles.h3}>عندك طلب سحب بيتراجع</Text>
+                  <Text style={styles.cap}>
+                    طلب <Text style={styles.num}>{pending.id}</Text> بـ{' '}
+                    <Text style={styles.num}>{fmt(pending.amount)} EGP</Text>. تقدر تطلب تاني بعد ما يتحوّل أو تلغيه.
+                  </Text>
+                  <Pressable
+                    disabled={cancel.isPending}
+                    onPress={() => void cancelPending()}
+                    style={({ pressed }) => [styles.btnSm, styles.secondary, pressed && styles.pressed]}>
+                    <Text style={[styles.btnText, { color: SD.accent }]}>
+                      {cancel.isPending ? 'بيتلغي…' : 'الغي الطلب'}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {!hasAccount ? (
+                <View style={styles.provnote}>
+                  <Text style={styles.provText}>ضيف رقم محفظة أو حساب إنستاباي من حسابي عشان تقدر تسحب.</Text>
+                </View>
+              ) : null}
 
               <View style={styles.card3}>
                 <Text style={styles.h3}>المبلغ</Text>
@@ -210,15 +256,20 @@ export default function WithdrawScreen() {
               <View style={styles.card3}>
                 <Text style={styles.h3}>هتسحب على إيه؟</Text>
                 <PayoutMethodList selected={method} accounts={accounts} onSelect={pickMethod} variant="withdraw" />
+                <Pressable onPress={() => leave(() => router.navigate('/seller-account'))} hitSlop={8}>
+                  <Text style={[styles.cap, { color: SD.accent }]}>غيّر حساب السحب من حسابي</Text>
+                </Pressable>
               </View>
             </>
           )}
 
           <View style={styles.card3}>
             <Text style={styles.h3}>سجل السحب</Text>
-            {history.map((w, i) => (
-              <WithdrawalRow key={w.id} w={w} last={i === history.length - 1} />
-            ))}
+            {history.length ? (
+              history.map((w, i) => <WithdrawalRow key={w.id} w={w} last={i === history.length - 1} />)
+            ) : (
+              <Text style={styles.cap}>{ready ? 'لسه ما طلبتش سحب.' : 'بيحمّل…'}</Text>
+            )}
           </View>
         </ScrollView>
 
@@ -242,17 +293,20 @@ export default function WithdrawScreen() {
         title="راجع طلب السحب"
         headerAction={{ label: 'اقفل', onPress: () => setReviewing(false) }}
         footer={
-          <View style={styles.row2}>
+          <View style={[styles.row2, styles.flex]}>
             <Pressable
               onPress={() => setReviewing(false)}
               style={({ pressed }) => [styles.btn, styles.flex, styles.secondary, pressed && styles.pressed]}>
               <Text style={[styles.btnText, { color: SD.accent }]}>عدّل</Text>
             </Pressable>
             <Pressable
-              onPress={submit}
+              disabled={request.isPending}
+              onPress={() => void submit()}
               style={({ pressed }) => [styles.btn, styles.flex, styles.earn, pressed && styles.pressed]}>
               <Icon name="check" size={18} color={colors.navy} strokeWidth={2.4} />
-              <Text style={[styles.btnText, { color: colors.navy }]}>أكّد الطلب</Text>
+              <Text style={[styles.btnText, { color: colors.navy }]}>
+                {request.isPending ? 'بيتبعت…' : 'أكّد الطلب'}
+              </Text>
             </Pressable>
           </View>
         }>
@@ -265,7 +319,7 @@ export default function WithdrawScreen() {
         </View>
         <View style={styles.provnote}>
           <Text style={styles.provText}>
-            نموذج تجريبي: مفيش تحويل حقيقي هيحصل. في النسخة الحقيقية الإدارة بتراجع الطلب قبل التحويل.
+            الإدارة بتراجع الطلب قبل التحويل. لو اترفض، المبلغ بيرجع لرصيدك والسبب بيظهر في سجل السحب.
           </Text>
         </View>
       </BottomSheet>

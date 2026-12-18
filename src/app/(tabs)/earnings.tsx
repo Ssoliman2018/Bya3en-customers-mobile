@@ -10,18 +10,18 @@ import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon } from '@/components/ui/Icon';
 import { exitSellMode } from '@/features/seller/api';
 import { CommissionRow } from '@/features/seller/CommissionRow';
-import { type Commission, type CommissionStatus, MONTHS, fmt, useSellerLedger } from '@/features/seller/demo';
+import { type Commission, type CommissionStatus, MONTHS, fmt, useSellerLedger } from '@/features/seller/ledger';
 import { Timeline } from '@/features/seller/earnings/Timeline';
-import { ModeSwitch, SD, STATUS, SimTag, StatusBadge } from '@/features/seller/ui';
+import { ModeSwitch, SD, STATUS, StatusBadge } from '@/features/seller/ui';
 import { useWithdrawals } from '@/features/seller/withdraw';
 import { colors, fonts } from '@/theme';
 
 type Filter = CommissionStatus | 'all';
 type Range = 'all' | 30 | 90;
 
-const STATUS_ROWS: [CommissionStatus, string][] = [
+const statusRows = (holdDays: number): [CommissionStatus, string][] => [
   ['pending', 'طلبات لسه ماوصلتش'],
-  ['confirmed', 'اتسلّمت · فترة الـ 14 يوم شغّالة'],
+  ['confirmed', `اتسلّمت · فترة الـ ${holdDays} يوم شغّالة`],
   ['available', 'جاهزة تسحبها'],
   ['withdrawn', 'اتحوّلت لك'],
   ['cancelled', 'طلبات اتلغت أو اترجعت'],
@@ -40,7 +40,7 @@ export default function EarningsScreen() {
   const { ledger, isLoading, isError, refetch } = useSellerLedger();
   const [filter, setFilter] = useState<Filter>('all');
   const [range, setRange] = useState<Range>('all');
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const withdrawals = useWithdrawals();
 
   const byStatus = useMemo(() => {
@@ -49,6 +49,11 @@ export default function EarningsScreen() {
       number
     >;
     for (const c of ledger?.comms ?? []) out[c.status] += c.amount;
+    // Withdrawals take money out of the balance, not out of single commissions.
+    if (ledger) {
+      out.withdrawn = ledger.balance.withdrawn + ledger.balance.requested;
+      out.available = Math.max(0, ledger.balance.balance);
+    }
     return out;
   }, [ledger]);
   const max = Math.max(...Object.values(byStatus), 1);
@@ -109,8 +114,6 @@ export default function EarningsScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <SimTag />
-
           <View style={styles.wbal}>
             <View>
               <Text style={styles.wbalLabel}>متاح للسحب</Text>
@@ -129,7 +132,7 @@ export default function EarningsScreen() {
             <Text style={styles.h3}>حالة العمولات</Text>
             <Text style={styles.cap}>اضغط على أي حالة عشان تفلتر السجل.</Text>
             <View style={styles.stsum}>
-              {STATUS_ROWS.map(([s, hint]) => (
+              {statusRows(ledger?.balance.holdDays ?? 21).map(([s, hint]) => (
                 <Pressable
                   key={s}
                   onPress={() => pick(() => setFilter(filter === s ? 'all' : s))}
@@ -222,7 +225,10 @@ export default function EarningsScreen() {
           )}
 
           <DashedBox color={SD.borderStrong} radius={14} strokeWidth={1} style={styles.footNote}>
-            <Text style={styles.footText}>كل العمولات والمبالغ بيانات تجريبية للعرض فقط.</Text>
+            <Text style={styles.footText}>
+              العمولة بتبقى مؤكدة لما الطلب يتسلّم، ومتاحة للسحب بعد {ledger?.balance.holdDays ?? 21} يوم من التسليم.
+              المرتجع بيلغي عمولة القطع اللي رجعت.
+            </Text>
           </DashedBox>
         </ScrollView>
       )}

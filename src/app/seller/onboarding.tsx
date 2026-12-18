@@ -1,15 +1,15 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { INTRO_SLIDES, IntroStep } from '@/features/seller/onboarding/IntroStep';
-import { EarnButton, GhostBack, OB, ObFoot, ObTop, obBackground } from '@/features/seller/onboarding/parts';
+import { loadSellerProfile } from '@/features/seller/api';
+import { EarnButton, GhostBack, ObFoot, ObTop, obBackground } from '@/features/seller/onboarding/parts';
 import { RegisterForm } from '@/features/seller/onboarding/RegisterForm';
 import { Welcome } from '@/features/seller/onboarding/Welcome';
-import { fonts } from '@/theme';
 import { useModeStore } from '@/store/mode';
 import type { SellerProfile } from '@/store/seller';
 
@@ -22,6 +22,19 @@ export default function SellerOnboardingScreen() {
   const setMode = useModeStore((s) => s.setMode);
   const [step, setStep] = useState(0);
   const [registered, setRegistered] = useState<SellerProfile | null>(null);
+
+  // Reached after sign-in from the "بيع" toggle: someone who is already a seller goes straight in.
+  useEffect(() => {
+    let cancelled = false;
+    void loadSellerProfile().then((profile) => {
+      if (cancelled || !profile) return;
+      setMode('sell');
+      router.dismissTo('/dashboard');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [setMode]);
 
   const go = (next: number) => {
     void Haptics.selectionAsync();
@@ -51,7 +64,6 @@ export default function SellerOnboardingScreen() {
           <ObTop filled={step + 1} total={BARS} onBack={back} onSkip={() => go(FORM_STEP)} />
         </View>
         <IntroStep key={step} slide={INTRO_SLIDES[step]} />
-        <Text style={styles.note}>قواعد مؤقتة للنموذج التجريبي وقابلة للتعديل من الإدارة.</Text>
         <ObFoot bottom={insets.bottom}>
           {step > 0 ? <GhostBack onPress={back} /> : null}
           <EarnButton label={isLast ? 'يلا نسجّل' : 'التالي'} icon="fwd" iconAfter onPress={() => go(step + 1)} />
@@ -67,15 +79,3 @@ export default function SellerOnboardingScreen() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  note: {
-    paddingHorizontal: 20,
-    fontFamily: fonts.medium,
-    fontSize: 11,
-    lineHeight: 16,
-    color: OB.note,
-    textAlign: 'center',
-    writingDirection: 'rtl',
-  },
-});

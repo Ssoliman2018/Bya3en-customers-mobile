@@ -5,7 +5,7 @@ import { Icon, type IconName } from '@/components/ui/Icon';
 import { colors, fonts, formatNumber } from '@/theme';
 
 import type { ProductStore } from './api';
-import { FREE_SHIPPING_MIN, SHIPPING_FEE, Stat } from './Summary';
+import { SHIPPING_FEE, Stat } from './Summary';
 import { shadowCard } from './tokens';
 
 type StoreCardProps = {
@@ -95,8 +95,7 @@ export function InfoAccordion({
           <Row label="مصاريف الشحن" value={freeShipping ? 'مجاناً' : `${SHIPPING_FEE} EGP`} />
           <Row label="الشحن من" value={city} last />
           <Text style={[styles.inText, styles.inNote]}>
-            توصيل مجاني لأي طلب فوق <Text style={styles.latin}>{FREE_SHIPPING_MIN} EGP</Text>. الدفع عند الاستلام أو
-            بالكارت أو المحفظة.
+            مصاريف الشحن النهائية بتظهر في صفحة الدفع حسب محافظتك ووزن الطلب. الدفع مقدّم بإنستاباي أو محفظة موبايل.
           </Text>
         </>
       ),

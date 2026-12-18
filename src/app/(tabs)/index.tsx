@@ -72,7 +72,7 @@ export default function HomeScreen() {
         onPressCategory={(c) => openCatalog({ cat: c.id })}
         onPressAll={() => openCatalog()}
       />
-      {mode === 'sell' ? null : <AffiliateTeaser onStart={enterSellMode} />}
+      {mode === 'sell' ? null : <AffiliateTeaser onStart={() => void enterSellMode()} />}
       <FlashDeals deals={flashDeals.data ?? []} onPressDeal={(d) => openProduct(d.id)} />
       <FeaturedBento
         items={featured.data ?? []}

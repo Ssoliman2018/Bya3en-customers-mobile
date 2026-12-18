@@ -5,17 +5,13 @@ import { useRef, useState } from 'react';
 import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BottomSheet } from '@/components/ui/BottomSheet';
 import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon } from '@/components/ui/Icon';
-import { useToast } from '@/components/ui/Toast';
-import { dshort, fmt } from '@/features/seller/demo';
 import { ComparePlans } from '@/features/seller/membership/ComparePlans';
 import { type Package, useMembership } from '@/features/seller/membership/model';
 import { PackageCards } from '@/features/seller/membership/PackageCards';
 import { WhyUpgrade } from '@/features/seller/membership/WhyUpgrade';
-import { SD, SimTag } from '@/features/seller/ui';
-import { useMembershipStore } from '@/store/membership';
+import { SD } from '@/features/seller/ui';
 import { colors, fonts } from '@/theme';
 
 type PkgView = 'cards' | 'table' | 'why';
@@ -32,10 +28,7 @@ export default function PackagesScreen() {
   const m = useMembership();
   const [view, setView] = useState<PkgView>(params.view ?? 'cards');
   const [prevParam, setPrevParam] = useState(params.view);
-  const [down, setDown] = useState<Package | null>(null);
-  const [toast, showToast] = useToast();
   const scroll = useRef<ScrollViewInstance>(null);
-  const live = m.state !== 'expired';
 
   if (params.view !== prevParam) {
     setPrevParam(params.view);
@@ -51,15 +44,7 @@ export default function PackagesScreen() {
   const onBuy = (p: Package, mode: 'new' | 'upgrade') =>
     router.navigate({ pathname: '/membership-checkout', params: { pkg: p.id, mode } });
 
-  const confirmDown = () => {
-    if (!down) return;
-    useMembershipStore.getState().setScheduled(down.tier);
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    showToast(`هتتحوّل لـ ${down.name} عند التجديد ${dshort(m.end)}`);
-    setDown(null);
-  };
-
-  const cta = { onBuy, onDowngrade: setDown };
+  const cta = { onBuy, onDowngrade: () => undefined };
 
   return (
     <View style={styles.screen}>
@@ -75,13 +60,11 @@ export default function PackagesScreen() {
         </Pressable>
         <View style={styles.shText}>
           <Text style={styles.h1}>باقات العضوية</Text>
-          <Text style={styles.sub}>كل الباقات بتتجدد كل 3 شهور</Text>
+          <Text style={styles.sub}>Starter مجانية · Pro و Elite كل 3 شهور</Text>
         </View>
       </View>
 
       <ScrollView ref={scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <SimTag />
-
         <View style={styles.pseg} accessibilityRole="tablist">
           {VIEWS.map(([k, label]) => {
             const on = view === k;
@@ -109,44 +92,10 @@ export default function PackagesScreen() {
             الباقات، ومفيش أي باقة بتضمن دخل أو مبيعات.
           </Text>
         </DashedBox>
-        {live ? (
-          <Text style={styles.cap}>الترقية فورية وبتدفع فرق الأيام الباقية بس. التخفيض بيتطبّق عند التجديد الجاي.</Text>
-        ) : null}
+        <Text style={styles.cap}>
+          الترقية فورية وبتدفع فرق الأيام الباقية بس. لما الباقة المدفوعة تخلص من غير تجديد بترجع لـ Starter.
+        </Text>
       </ScrollView>
-
-      <BottomSheet
-        dark
-        visible={!!down}
-        onClose={() => setDown(null)}
-        title={down ? `تخفيض لـ ${down.name}` : ''}
-        headerAction={{ label: 'اقفل', onPress: () => setDown(null) }}
-        footer={
-          <View style={styles.footRow}>
-            <Pressable
-              onPress={() => setDown(null)}
-              style={({ pressed }) => [styles.footBtn, styles.secondary, pressed && styles.pressed]}>
-              <Text style={[styles.footText, { color: SD.accent }]}>رجوع</Text>
-            </Pressable>
-            <Pressable
-              onPress={confirmDown}
-              style={({ pressed }) => [styles.footBtn, styles.earn, pressed && styles.pressed]}>
-              <Text style={[styles.footText, { color: colors.navy }]}>أكّد</Text>
-            </Pressable>
-          </View>
-        }>
-        {down ? (
-          <>
-            <Text style={styles.lead}>
-              هتكمّل على {m.name} لحد {dshort(m.end)}، والتجديد الجاي هيبقى {down.name} بـ{' '}
-              <Text style={styles.num}>{fmt(down.price)}</Text> EGP.
-            </Text>
-            <View style={styles.note}>
-              <Text style={styles.noteText}>مميزات {m.name} الإضافية هتتقفل بعد التجديد. نسبة عمولتك مش هتتغيّر.</Text>
-            </View>
-          </>
-        ) : null}
-      </BottomSheet>
-      {toast}
     </View>
   );
 }

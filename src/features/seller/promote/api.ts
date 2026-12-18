@@ -1,18 +1,16 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { type CatalogCategory, normalizeAr, searchWords } from '@/features/catalog/api';
-import { promoStats } from '@/features/seller/links';
 import { commissionEgp, mapProductCard, PRODUCT_CARD_SELECT } from '@/lib/productCard';
 import { supabase } from '@/lib/supabase';
 import type { ProductCardData } from '@/types/product';
 
-export type PromoteSort = 'rate' | 'earn' | 'pop' | 'conv';
+export type PromoteSort = 'rate' | 'earn' | 'pop';
 
 export const PROMOTE_SORTS: [PromoteSort, string][] = [
   ['rate', 'أعلى عمولة %'],
   ['earn', 'أعلى ربح'],
   ['pop', 'الأكثر مبيعاً'],
-  ['conv', 'أعلى تحويل'],
 ];
 
 export type PromoteQuery = {
@@ -52,11 +50,18 @@ export function usePromoteProducts(query: PromoteQuery, categories: CatalogCateg
         if (__DEV__) console.warn('[promote]', error.message);
         throw error;
       }
-      const list = (data ?? []).map(mapProductCard);
+      const all = (data ?? []).map(mapProductCard);
+      // The seller's real share (discount minus the customer's and Bayya3een's parts); unpromotable ones drop out.
+      const shares = await supabase.rpc('affiliate_shares', { p_products: all.map((p) => p.id) });
+      if (shares.error) throw shares.error;
+      const share = shares.data as Record<string, number | string>;
+      const list = all
+        .filter((p) => share[p.id] != null && Number(share[p.id]) > 0)
+        .map((p) => ({ ...p, commissionRate: Number(share[p.id]) }))
+        .filter((p) => !min10 || p.commissionRate >= 10);
       if (sort === 'rate')
         list.sort((a, b) => b.commissionRate - a.commissionRate || commissionEgp(b) - commissionEgp(a));
       if (sort === 'earn') list.sort((a, b) => commissionEgp(b) - commissionEgp(a));
-      if (sort === 'conv') list.sort((a, b) => promoStats(b).conv - promoStats(a).conv);
       return list;
     },
   });
