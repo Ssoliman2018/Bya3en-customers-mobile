@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { RichText } from '@/features/seller/onboarding/parts';
-import { type Commission, dshort, fmt } from '@/features/seller/demo';
+import { type Commission, dshort, fmt } from '@/features/seller/ledger';
 import { SD, STATUS, StatusBadge } from '@/features/seller/ui';
 import { fonts } from '@/theme';
 

@@ -21,7 +21,7 @@ export function HomeHeader({ onSearch }: { onSearch?: (q: string) => void }) {
   const pickMode = (next: 'shop' | 'sell') => {
     if (next === mode) return;
     Haptics.selectionAsync();
-    if (next === 'sell') enterSellMode();
+    if (next === 'sell') void enterSellMode();
     else setMode(next);
   };
 

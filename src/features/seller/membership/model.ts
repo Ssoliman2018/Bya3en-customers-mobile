@@ -1,12 +1,16 @@
+import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
-import { addDays } from '@/features/seller/demo';
-import { type MembershipCharge, type MembershipTest, useMembershipStore } from '@/store/membership';
+import { loadSellerProfile } from '@/features/seller/api';
+import { useSellerKey } from '@/features/seller/ledger';
+import { queryClient } from '@/lib/queryClient';
+import { supabase } from '@/lib/supabase';
+import { useSellerStore } from '@/store/seller';
 
 /**
- * Demo affiliate membership — mirrors the seeded `a-pro` package (249 EGP / 90 days) and the prototype's
- * AHMED24 subscription (started 69 days ago, upgraded from Starter last cycle). The real `subscriptions`
- * table is admin-only (RLS: authenticated), so the seller app can't read it with the anon key yet.
+ * The seller's membership from the server (my_affiliate_membership). Starter is free and has no end; Pro and
+ * Elite are paid for 90 days and unlock tools, not a higher commission. When a paid package ends the seller is
+ * back on Starter and every link keeps working.
  */
 
 export type MembershipState = 'active' | 'expiring' | 'expired';
@@ -31,7 +35,7 @@ export const PACKAGES: Package[] = [
     id: 'a-starter',
     tier: 1,
     name: 'Starter',
-    price: 99,
+    price: 0,
     days: 90,
     features: ['توليد لينكات', 'لوحة أرباح أساسية', 'متابعة العمولات', 'أدوات مشاركة أساسية'],
   },
@@ -68,7 +72,7 @@ export const FEATURES: [string, Tier][] = [
 
 export const PAY_METHODS: Record<string, string> = {
   card: 'كارت بنكي',
-  vf: 'فودافون كاش',
+  vf: 'محفظة موبايل',
   ip: 'إنستاباي',
   fawry: 'فوري',
 };
@@ -91,21 +95,24 @@ export type Membership = {
   price: number;
   days: number;
   start: Date;
-  end: Date;
+  /** Null on Starter, which has no end. */
+  end: Date | null;
   daysLeft: number;
   used: number;
   state: MembershipState;
   linkMode: LinkMode;
-  graceUntil: Date;
+  graceUntil: Date | null;
   autoRenew: boolean;
   scheduled: Tier | null;
+  /** On the free Starter package. */
+  free: boolean;
+  /** The paid package that ended, shown once the seller is back on Starter. */
+  lapsed: { name: string; end: Date; recent: boolean } | null;
   payments: MembershipPayment[];
   history: MembershipEvent[];
 };
 
 const DAY_MS = 864e5;
-const START_OFFSET = -69;
-const DAYS = 90;
 
 function startOfToday() {
   const d = new Date();
@@ -113,160 +120,209 @@ function startOfToday() {
   return d;
 }
 
-const TEST_END: Record<Exclude<MembershipTest, null>, number> = { soon: 5, grace: -2, exp: -10 };
+type SubRow = {
+  code?: string;
+  packageId: string;
+  tier: number;
+  package: string;
+  price: number | string;
+  days: number;
+  startsAt: string;
+  endsAt: string;
+  status?: string;
+  history: { d: string; what: string; pkg: string; amount: number | string }[] | null;
+};
 
-type Overrides = { tier: Tier | null; period: { start: string; end: string } | null; charges: MembershipCharge[] };
+type MembershipRow = {
+  current: SubRow | null;
+  last: SubRow | null;
+  payments: {
+    invoice: string;
+    kind: string;
+    package: string;
+    amount: number | string;
+    method: string;
+    status: string;
+    paidAt: string;
+  }[];
+};
 
-export function buildMembership(
-  today: Date,
-  autoRenew: boolean,
-  test: MembershipTest,
-  scheduled: Tier | null,
-  { tier: tierOverride, period, charges }: Overrides = { tier: null, period: null, charges: [] },
-): Membership {
-  const seedStart = addDays(today, START_OFFSET);
-  const start = period ? new Date(period.start) : seedStart;
-  const base = period ? new Date(period.end) : addDays(start, DAYS);
-  const end = test ? addDays(today, TEST_END[test]) : base;
+const asDate = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+const asTier = (n: number): Tier => (n >= 3 ? 3 : n === 2 ? 2 : 1);
+
+export function buildMembership(row: MembershipRow | null, joinedAt: Date, today = startOfToday()): Membership {
+  const cur = row?.current ?? null;
+  const payments: MembershipPayment[] = (row?.payments ?? []).map((p) => ({
+    id: p.invoice,
+    kind: p.kind === 'renewal' ? 'renewal' : p.kind === 'upgrade' ? 'upgrade' : 'new',
+    pkg: p.package,
+    amount: Number(p.amount),
+    method: p.method,
+    date: asDate(p.paidAt),
+    status: p.status === 'refunded' ? 'refunded' : 'paid',
+  }));
+  const history: MembershipEvent[] = ((cur ?? row?.last)?.history ?? []).map((h) => ({
+    date: asDate(h.d),
+    what: h.what,
+    pkg: h.pkg,
+    amount: Number(h.amount),
+  }));
+
+  if (!cur) {
+    const starter = PACKAGES[0];
+    return {
+      tier: 1,
+      name: starter.name,
+      price: 0,
+      days: starter.days,
+      start: joinedAt,
+      end: null,
+      daysLeft: Infinity,
+      used: 0,
+      state: 'active',
+      linkMode: 'active',
+      graceUntil: null,
+      autoRenew: false,
+      scheduled: null,
+      free: true,
+      lapsed: row?.last
+        ? {
+            name: row.last.package,
+            end: asDate(row.last.endsAt),
+            recent: today.getTime() - asDate(row.last.endsAt).getTime() < 14 * DAY_MS,
+          }
+        : null,
+      payments,
+      history,
+    };
+  }
+
+  const start = asDate(cur.startsAt);
+  const end = asDate(cur.endsAt);
+  const days = cur.days || 90;
   const daysLeft = Math.round((end.getTime() - today.getTime()) / DAY_MS);
-  const state: MembershipState = daysLeft < 0 ? 'expired' : daysLeft <= 14 ? 'expiring' : 'active';
-  const firstSub = addDays(seedStart, -69);
-  const upgrade = addDays(seedStart, -26);
-  const pkg = packageByTier(tierOverride ?? 2);
-
   return {
-    tier: pkg.tier,
-    name: pkg.name,
-    price: pkg.price,
-    days: DAYS,
+    tier: asTier(cur.tier),
+    name: cur.package,
+    price: Number(cur.price),
+    days,
     start,
     end,
     daysLeft,
-    used: Math.min(DAYS, Math.max(0, DAYS - daysLeft)),
-    state,
-    linkMode: state !== 'expired' ? 'active' : -daysLeft <= AFFILIATE_GRACE_DAYS ? 'grace' : 'paused',
-    graceUntil: addDays(end, AFFILIATE_GRACE_DAYS),
-    autoRenew,
-    scheduled,
-    payments: [
-      ...charges.map((c): MembershipPayment => ({
-        id: c.id,
-        kind: c.kind,
-        pkg: TIER_NAMES[c.tier],
-        amount: c.amount,
-        method: c.method,
-        date: new Date(c.date),
-        status: 'paid',
-      })),
-      { id: 'INV-2026-40220', kind: 'renewal', pkg: 'Pro', amount: 249, method: 'ip', date: seedStart, status: 'paid' },
-      { id: 'INV-2026-38644', kind: 'upgrade', pkg: 'Pro', amount: 84, method: 'vf', date: upgrade, status: 'paid' },
-      { id: 'INV-2026-38120', kind: 'new', pkg: 'Starter', amount: 99, method: 'vf', date: firstSub, status: 'paid' },
-    ],
-    history: [
-      ...charges.map((c) => ({ date: new Date(c.date), what: c.what, pkg: TIER_NAMES[c.tier], amount: c.amount })),
-      { date: seedStart, what: 'تجديد', pkg: 'Pro', amount: 249 },
-      { date: upgrade, what: 'ترقية لـ Pro (فرق مقسوم على الأيام الباقية)', pkg: 'Pro', amount: 84 },
-      { date: firstSub, what: 'اشتراك أول مرة', pkg: 'Starter', amount: 99 },
-    ],
+    used: Math.min(days, Math.max(0, days - daysLeft)),
+    state: daysLeft <= 14 ? 'expiring' : 'active',
+    linkMode: 'active',
+    graceUntil: null,
+    autoRenew: false,
+    scheduled: null,
+    free: false,
+    lapsed: null,
+    payments,
+    history,
   };
 }
 
-/** Prototype `mtier()`: tier whose tools are unlocked right now (0 once the membership lapses). */
+/** Tier whose tools are unlocked right now. */
 export function activeTier(m: Membership): Tier | 0 {
-  return m.state === 'expired' ? 0 : m.tier;
+  return m.tier;
 }
 
 export function packageByTier(tier: Tier) {
   return PACKAGES.find((p) => p.tier === tier) ?? PACKAGES[1];
 }
 
+export function useMembershipQuery() {
+  const code = useSellerKey();
+  return useQuery({
+    queryKey: ['seller', code, 'membership'],
+    enabled: !!code,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('my_affiliate_membership');
+      if (error) throw error;
+      return data as MembershipRow;
+    },
+  });
+}
+
 export function useMembership() {
-  const autoRenew = useMembershipStore((s) => s.autoRenew);
-  const test = useMembershipStore((s) => s.test);
-  const scheduled = useMembershipStore((s) => s.scheduled);
-  const tier = useMembershipStore((s) => s.tier);
-  const period = useMembershipStore((s) => s.period);
-  const charges = useMembershipStore((s) => s.charges);
+  const q = useMembershipQuery();
+  const joinedAt = useSellerStore((s) => s.profile?.joinedAt ?? null);
   return useMemo(
-    () => buildMembership(startOfToday(), autoRenew, test, scheduled, { tier, period, charges }),
-    [autoRenew, test, scheduled, tier, period, charges],
+    () => buildMembership(q.data ?? null, joinedAt ? new Date(joinedAt) : startOfToday()),
+    [q.data, joinedAt],
   );
 }
 
-/** Prototype `prorate()`: upgrade price = price difference × remaining days / period. */
+/** Upgrade price = price difference × remaining days / period (same as the server). */
 export function prorate(m: Membership, to: Package) {
+  if (m.free) return to.price;
   return Math.max(0, Math.round(((to.price - m.price) * Math.max(0, m.daysLeft)) / m.days));
-}
-
-type Promo = {
-  code: string;
-  ar: string;
-  pct: number;
-  applies: 'merchant' | 'affiliate' | 'all';
-  active: boolean;
-  ends: Date;
-};
-
-/** Same codes as the prototype's `PROMOS` (admin → promo codes). */
-const PROMOS: Promo[] = [
-  {
-    code: 'WHITEFRI',
-    ar: 'الجمعة البيضاء للتجار',
-    pct: 20,
-    applies: 'merchant',
-    active: true,
-    ends: new Date(2026, 10, 30),
-  },
-  { code: 'BAYA3', ar: 'أول اشتراك بيّاع', pct: 10, applies: 'affiliate', active: true, ends: new Date(2026, 11, 31) },
-  { code: 'RAMADAN26', ar: 'رمضان 2026', pct: 15, applies: 'all', active: false, ends: new Date(2026, 2, 30) },
-];
-
-export type PromoResult = { ok: true; promo: Promo } | { ok: false; why: string };
-
-export function promoFor(code: string): PromoResult {
-  const p = PROMOS.find((x) => x.code === code.trim().toUpperCase());
-  if (!p) return { ok: false, why: 'الكود ده مش موجود' };
-  if (!p.active || p.ends < startOfToday()) return { ok: false, why: 'الكود ده منتهي' };
-  if (p.applies !== 'all' && p.applies !== 'affiliate') return { ok: false, why: 'الكود ده مش لنوع الاشتراك ده' };
-  return { ok: true, promo: p };
 }
 
 export type CheckoutMode = 'new' | 'renew' | 'upgrade';
 
-/** Package the checkout charges for: renewals keep the current tier (or the scheduled downgrade). */
-export function checkoutQuote(m: Membership, mode: CheckoutMode, pkg: Package, promo: Promo | null) {
-  const base = mode === 'upgrade' ? prorate(m, pkg) : pkg.price;
-  const discount = promo && mode !== 'upgrade' ? Math.round((base * promo.pct) / 100) : 0;
-  return { base, discount, total: base - discount };
+/** What the server will charge: a full period, or the prorated difference for an upgrade. */
+export function checkoutQuote(m: Membership, mode: CheckoutMode, pkg: Package) {
+  const total = mode === 'upgrade' ? prorate(m, pkg) : pkg.price;
+  return { base: total, discount: 0, total };
 }
 
-/** Simulated `subscribe` / `renew` / `upgrade`: writes the new period + invoice to the membership store. */
-export function payMembership(m: Membership, mode: CheckoutMode, pkg: Package, method: string, promo: Promo | null) {
-  const today = startOfToday();
-  const { total } = checkoutQuote(m, mode, pkg, promo);
-  const { charges, applyCharge } = useMembershipStore.getState();
-  const promoNote = promo ? ` (كود ${promo.code} -${promo.pct}%)` : '';
-  let period = { start: m.start.toISOString(), end: m.end.toISOString() };
-  let what = `ترقية من ${m.name} لـ ${pkg.name} (فرق الأيام الباقية)`;
-  if (mode !== 'upgrade') {
-    const from = mode === 'renew' && m.state !== 'expired' ? m.end : today;
-    period = { start: from.toISOString(), end: addDays(from, pkg.days).toISOString() };
-    what =
-      mode === 'new'
-        ? `اشتراك جديد بعد الانتهاء${promoNote}`
-        : pkg.tier !== m.tier
-          ? `تجديد مع تغيير الباقة لـ ${pkg.name}${promoNote}`
-          : `تجديد${promoNote}`;
+/** From Starter every paid package is a new subscription; from a paid one, higher is an upgrade. */
+export function modeFor(m: Membership, pkg: Package): CheckoutMode | null {
+  if (pkg.price <= 0) return null;
+  if (m.free) return 'new';
+  if (pkg.tier === m.tier) return 'renew';
+  return pkg.tier > m.tier ? 'upgrade' : null;
+}
+
+const CHECKOUT_ERRORS: Record<string, string> = {
+  affiliate_not_active: 'حسابك لسه بيتراجع أو متوقف، فمش هتقدر تشترك دلوقتي.',
+  already_subscribed: 'عندك باقة شغّالة. جدّدها أو رقّيها بدل اشتراك جديد.',
+  no_subscription: 'مفيش باقة شغّالة تترقّى منها. اشترك في الباقة على طول.',
+  invalid_package: 'الباقة دي مش متاحة للخطوة دي.',
+  starter_is_free: 'Starter مجانية، مش محتاجة دفع.',
+  invalid_method: 'اختار محفظة موبايل أو إنستاباي.',
+};
+
+export class MembershipError extends Error {}
+
+export type MembershipCharge = {
+  invoice: string;
+  packageName: string;
+  amount: number;
+  endsAt: string;
+};
+
+/** Subscribe, renew or upgrade through affiliate_checkout. */
+export async function checkoutMembership(
+  mode: CheckoutMode,
+  pkg: Package,
+  method: 'vf' | 'ip',
+): Promise<MembershipCharge> {
+  const { data, error } = await supabase.rpc('affiliate_checkout', {
+    p_package: pkg.id,
+    p_mode: mode,
+    p_method: method,
+  });
+  if (error) {
+    if (__DEV__) console.warn('[affiliate_checkout]', error.message);
+    throw new MembershipError(CHECKOUT_ERRORS[error.message] ?? 'ما قدرناش نكمّل الدفع، جرّب تاني.');
   }
-  const charge: MembershipCharge = {
-    id: `INV-2026-${40301 + charges.length}`,
-    kind: mode === 'renew' ? 'renewal' : mode,
-    tier: pkg.tier,
-    amount: total,
-    method,
-    date: today.toISOString(),
-    what,
+  const row = (Array.isArray(data) ? data[0] : data) as {
+    invoice_code: string;
+    package_name: string;
+    amount_egp: number | string;
+    ends_at: string;
   };
-  applyCharge(charge, pkg.tier, period);
-  return charge;
+  void queryClient.invalidateQueries({ queryKey: ['seller'] });
+  void loadSellerProfile();
+  return {
+    invoice: row.invoice_code,
+    packageName: row.package_name,
+    amount: Number(row.amount_egp),
+    endsAt: row.ends_at,
+  };
 }

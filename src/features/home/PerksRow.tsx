@@ -5,7 +5,7 @@ import { colors, fonts } from '@/theme';
 
 const PERKS: { icon: IconName; label: string }[] = [
   { icon: 'truck', label: 'توصيل لكل المحافظات' },
-  { icon: 'cash', label: 'دفع عند الاستلام' },
+  { icon: 'cash', label: 'دفع بإنستاباي أو محفظة' },
   { icon: 'ret', label: 'استرجاع خلال 14 يوم' },
 ];
 

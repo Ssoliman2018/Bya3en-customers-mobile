@@ -1,18 +1,34 @@
 import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/Icon';
+import { useSession } from '@/features/account/session';
 import { type RegisterInput, RegisterError, useRegisterAffiliate } from '@/features/seller/api';
-import { GOVERNORATES, PAYOUT_METHODS, type PayoutMethod, type SellerProfile } from '@/store/seller';
+import {
+  GOVERNORATES,
+  PAYOUT_METHODS,
+  type PayoutMethod,
+  REGISTER_PAYOUT_METHODS,
+  type SellerProfile,
+} from '@/store/seller';
 import { colors, fonts } from '@/theme';
 
 import { EarnButton, OB, ObFoot, ObTop } from './parts';
 
 const PHONE_RE = /^01[0125]\d{8}$/;
+const INSTAPAY_RE = /^[a-z0-9._-]{2,40}@instapay$/i;
 const DEMO = { name: 'أحمد محمود', phone: '01012345482' };
+
+/** Wallet: an Egyptian mobile number. InstaPay: name@instapay, or the mobile number linked to it. */
+function accountOk(method: PayoutMethod, account: string) {
+  const a = account.trim();
+  if (method === 'vf') return PHONE_RE.test(a);
+  return INSTAPAY_RE.test(a) || PHONE_RE.test(a);
+}
 
 type Props = {
   steps: number;
@@ -23,13 +39,15 @@ type Props = {
 export function RegisterForm({ steps, onBack, onDone }: Props) {
   const insets = useSafeAreaInsets();
   const register = useRegisterAffiliate();
+  const session = useSession();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [gov, setGov] = useState(GOVERNORATES[0]);
   const [pay, setPay] = useState<PayoutMethod>('vf');
+  const [account, setAccount] = useState('');
   const [agree, setAgree] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [focus, setFocus] = useState<'name' | 'phone' | null>(null);
+  const [focus, setFocus] = useState<'name' | 'phone' | 'account' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -42,7 +60,10 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
 
   const nameOk = name.trim().length >= 3;
   const phoneOk = PHONE_RE.test(phone);
-  const canSubmit = nameOk && phoneOk && agree;
+  // The wallet is usually the same number: use the phone when the field is left empty.
+  const payAccount = account.trim() || (pay === 'vf' ? phone : '');
+  const acctOk = accountOk(pay, payAccount);
+  const canSubmit = nameOk && phoneOk && acctOk && agree;
 
   const showToast = (msg: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -58,13 +79,27 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
   };
 
   const submit = () => {
+    if (!session) {
+      // An affiliate belongs to an account: sign in (or sign up) first, then come back here.
+      router.push({
+        pathname: '/auth/sign-in',
+        params: { next: '/seller/onboarding' },
+      });
+      return;
+    }
     if (!canSubmit) {
       setTouched(true);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      if (!agree && nameOk && phoneOk) showToast('لازم توافق على الشروط الأول');
+      if (!agree && nameOk && phoneOk && acctOk) showToast('لازم توافق على الشروط الأول');
       return;
     }
-    const input: RegisterInput = { name, phone, governorate: gov, payoutMethod: pay };
+    const input: RegisterInput = {
+      name,
+      phone,
+      governorate: gov,
+      payoutMethod: pay,
+      payoutAccount: payAccount,
+    };
     register.mutate(input, {
       onSuccess: (profile) => {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -76,6 +111,7 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
 
   const nameErr = touched && !nameOk;
   const phoneErr = touched && !phoneOk;
+  const acctErr = touched && !acctOk;
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -89,7 +125,11 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <Text style={styles.h2}>سجّل كبيّاع</Text>
-        <Text style={styles.lead}>بيانات بسيطة عشان نحوّلك أرباحك. (تسجيل تجريبي، مفيش حساب حقيقي بيتعمل)</Text>
+        <Text style={styles.lead}>
+          {session
+            ? `بيانات بسيطة عشان نحوّلك أرباحك. حساب البيّاع هيبقى على حسابك ${session.user.email ?? ''}.`
+            : 'حساب البيّاع بيبقى على حسابك في بياعين. سجّل دخولك أو اعمل حساب الأول، وبعدها كمّل هنا.'}
+        </Text>
 
         <Pressable onPress={fillDemo} style={styles.demo} hitSlop={6} accessibilityRole="button">
           <Icon name="sparkle" size={14} color={OB.accent} strokeWidth={2} />
@@ -133,7 +173,9 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
             />
           </View>
           <Text style={[styles.hint, phoneErr && styles.hintErr]}>
-            {phoneErr ? 'اكتب رقم مصري صحيح من 11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015' : 'هنبعتلك كود تأكيد (تجريبي)'}
+            {phoneErr
+              ? 'اكتب رقم مصري صحيح من 11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015'
+              : 'هنستخدمه للتواصل معاك. التأكيد بكود SMS قريب.'}
           </Text>
         </View>
 
@@ -159,7 +201,7 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
         <View style={styles.fld}>
           <Text style={styles.label}>هتسحب أرباحك إزاي؟</Text>
           <View style={styles.paym}>
-            {(Object.keys(PAYOUT_METHODS) as PayoutMethod[]).map((k) => {
+            {REGISTER_PAYOUT_METHODS.map((k) => {
               const m = PAYOUT_METHODS[k];
               const on = pay === k;
               return (
@@ -177,7 +219,32 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
               );
             })}
           </View>
-          <Text style={styles.hint}>تقدر تغيّرها بعدين من حسابك</Text>
+          <View style={[styles.bx, styles.mt8, focus === 'account' && styles.bxFocus, acctErr && styles.bxErr]}>
+            <TextInput
+              value={account}
+              onChangeText={setAccount}
+              onFocus={() => setFocus('account')}
+              onBlur={() => setFocus(null)}
+              placeholder={
+                pay === 'vf' ? `رقم المحفظة${phoneOk ? ` (${phone})` : ''}` : 'name@instapay أو رقم الموبايل'
+              }
+              placeholderTextColor={OB.hint}
+              keyboardType={pay === 'vf' ? 'phone-pad' : 'email-address'}
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={60}
+              style={[styles.input, styles.inputLtr]}
+            />
+          </View>
+          <Text style={[styles.hint, acctErr && styles.hintErr]}>
+            {acctErr
+              ? pay === 'vf'
+                ? 'اكتب رقم محفظة صحيح من 11 رقم'
+                : 'اكتب عنوان إنستاباي زي name@instapay أو رقم الموبايل المربوط بيه'
+              : pay === 'vf'
+                ? 'لو سبتها فاضية هنستخدم رقم موبايلك. تقدر تغيّرها بعدين من حسابك.'
+                : 'العمولات هتتحوّل على العنوان ده. تقدر تغيّره بعدين من حسابك.'}
+          </Text>
         </View>
 
         <Pressable
@@ -200,10 +267,10 @@ export function RegisterForm({ steps, onBack, onDone }: Props) {
 
       <ObFoot bottom={insets.bottom}>
         <EarnButton
-          label="فعّل حساب البيّاع"
+          label={session ? 'فعّل حساب البيّاع' : 'سجّل دخولك وكمّل'}
           icon="coins"
           onPress={submit}
-          dimmed={!canSubmit}
+          dimmed={!!session && !canSubmit}
           loading={register.isPending}
         />
       </ObFoot>
@@ -327,6 +394,9 @@ const styles = StyleSheet.create({
   },
   govTextOn: {
     color: OB.earn,
+  },
+  mt8: {
+    marginTop: 8,
   },
   paym: {
     flexDirection: 'row-reverse',

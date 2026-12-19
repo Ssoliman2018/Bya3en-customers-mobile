@@ -9,11 +9,11 @@ import { Chip } from '@/components/ui/Chip';
 import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon } from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
-import { type LinkSummary, fmt, useSellerLedger } from '@/features/seller/demo';
+import { CHANNELS as LINK_CHANNELS, type LinkSummary, fmt } from '@/features/seller/ledger';
 import { LinkCard } from '@/features/seller/LinkCard';
 import { linkUrl, useSellerLinks } from '@/features/seller/links';
 import { LinkModeNote } from '@/features/seller/membership/Banner';
-import { SD, SimTag } from '@/features/seller/ui';
+import { SD } from '@/features/seller/ui';
 import { copyText } from '@/lib/clipboard';
 import { colors, fonts } from '@/theme';
 
@@ -25,7 +25,7 @@ const SORTS: [LinkSort, string][] = [
   ['orders', 'أكتر طلبات'],
   ['earn', 'أكتر أرباح'],
 ];
-const CHANNELS = ['all', 'واتساب', 'فيسبوك', 'تيليجرام', 'إنستجرام', 'جروب العيلة'];
+const CHANNELS = ['all', ...LINK_CHANNELS];
 
 const SORT_FN: Record<LinkSort, (a: LinkSummary, b: LinkSummary) => number> = {
   new: (a, b) => b.created.getTime() - a.created.getTime(),
@@ -36,8 +36,7 @@ const SORT_FN: Record<LinkSort, (a: LinkSummary, b: LinkSummary) => number> = {
 
 export default function LinksScreen() {
   const insets = useSafeAreaInsets();
-  const links = useSellerLinks();
-  const { isLoading } = useSellerLedger();
+  const { links, isLoading, isError, refetch } = useSellerLinks();
   const [sort, setSort] = useState<LinkSort>('new');
   const [channel, setChannel] = useState('all');
   const [toast, showToast] = useToast();
@@ -79,7 +78,6 @@ export default function LinksScreen() {
 
   const header = (
     <View>
-      <SimTag />
       <LinkModeNote />
       <View style={styles.sumrow}>
         {[
@@ -129,7 +127,7 @@ export default function LinksScreen() {
           <Text style={styles.num}>{items.length}</Text> لينك
         </Text>
         <Text style={[styles.cntText, styles.cntHint]} numberOfLines={2}>
-          المتوقعة = معلّقة + مؤكّدة · المؤكدة = متاحة + اتسحبت
+          المتوقعة = لسه ما اتسلّمتش أو في فترة الإرجاع · المؤكدة = متاحة للسحب
         </Text>
       </View>
     </View>
@@ -166,19 +164,26 @@ export default function LinksScreen() {
             <View style={styles.empty}>
               <ActivityIndicator color={SD.muted} />
             </View>
+          ) : isError ? (
+            <Pressable onPress={() => void refetch()} style={styles.empty} accessibilityRole="button">
+              <Text style={styles.emptyTitle}>ما قدرناش نحمّل لينكاتك</Text>
+              <Text style={styles.emptyText}>اضغط هنا عشان نجرّب تاني.</Text>
+            </Pressable>
           ) : (
             <View style={styles.empty}>
               <View style={styles.emptyIc}>
                 <Icon name="link" size={34} color={SD.accent} />
               </View>
-              <Text style={styles.emptyTitle}>مفيش لينكات للقناة دي</Text>
-              <Text style={styles.emptyText}>ولّد لينك جديد واختار القناة.</Text>
+              <Text style={styles.emptyTitle}>{links.length ? 'مفيش لينكات للقناة دي' : 'لسه ما عملتش لينكات'}</Text>
+              <Text style={styles.emptyText}>ولّد لينك لأي منتج وشاركه، وأي طلب منه خلال 7 أيام بيتحسب لك.</Text>
             </View>
           )
         }
         ListFooterComponent={
           <DashedBox color={SD.borderStrong} radius={14} strokeWidth={1} style={styles.footNote}>
-            <Text style={styles.footText}>لينكات وضغطات وأرباح تجريبية. اللينكات مش شغّالة فعلياً.</Text>
+            <Text style={styles.footText}>
+              الضغطة المتكررة من نفس الجهاز خلال 30 دقيقة، وضغطاتك إنت على لينكاتك، مش بتتحسب.
+            </Text>
           </DashedBox>
         }
         contentContainerStyle={styles.listContent}

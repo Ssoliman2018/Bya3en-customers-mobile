@@ -13,56 +13,30 @@ export type CtaHandlers = {
 type Props = CtaHandlers & { pkg: Package; membership: Membership; compact?: boolean };
 
 /** Prototype `cta()` in Mpk: current / upgrade / downgrade-at-renewal / subscribe. */
-export function PackageCta({ pkg: p, membership: m, compact, onBuy, onDowngrade }: Props) {
-  const live = m.state !== 'expired';
+export function PackageCta({ pkg: p, membership: m, compact, onBuy }: Props) {
+  const info = (text: string, short: string, icon: 'check' | 'clock' = 'clock') => (
+    <View style={[styles.cur, compact && styles.compact]}>
+      <Icon name={icon} size={16} color={icon === 'check' ? '#62E39F' : SD.earn} strokeWidth={2.2} />
+      <Text style={[styles.curText, icon === 'clock' && { color: SD.earn }, compact && styles.compactText]}>
+        {compact ? short : text}
+      </Text>
+    </View>
+  );
 
-  if (live && m.tier === p.tier)
-    return (
-      <View style={[styles.cur, compact && styles.compact]}>
-        <Icon name="check" size={16} color="#62E39F" strokeWidth={2.4} />
-        <Text style={[styles.curText, compact && styles.compactText]}>{compact ? 'باقتك' : 'باقتك الحالية'}</Text>
-      </View>
-    );
+  if (m.tier === p.tier) return info('باقتك الحالية', 'باقتك', 'check');
+  // Starter is where every paid package ends; a lower paid one can be bought once the current one ends.
+  if (p.price <= 0) return info('بترجع لها لوحدك لما باقتك تخلص', 'مجانية');
+  if (!m.free && p.tier < m.tier) return info(`متاحة بعد ما ${m.name} تخلص`, 'بعدين');
 
-  if (live && m.scheduled === p.tier)
-    return (
-      <View style={[styles.cur, compact && styles.compact]}>
-        <Icon name="clock" size={16} color={SD.earn} strokeWidth={2} />
-        <Text style={[styles.curText, { color: SD.earn }, compact && styles.compactText]}>
-          {compact ? 'عند التجديد' : 'هتتحوّل لها عند التجديد'}
-        </Text>
-      </View>
-    );
-
-  if (live && p.price > m.price)
-    return (
-      <Pressable
-        onPress={() => onBuy(p, 'upgrade')}
-        style={({ pressed }) => [styles.btn, styles.earn, compact && styles.compact, pressed && styles.pressed]}>
-        {compact ? null : <Icon name="trend" size={16} color={colors.navy} strokeWidth={2} />}
-        <Text style={[styles.btnText, { color: colors.navy }, compact && styles.compactText]}>
-          {compact ? 'رقّي' : 'رقّي دلوقتي · ادفع الفرق'}
-        </Text>
-      </Pressable>
-    );
-
-  if (live && p.price < m.price)
-    return (
-      <Pressable
-        onPress={() => onDowngrade(p)}
-        style={({ pressed }) => [styles.btn, styles.secondary, compact && styles.compact, pressed && styles.pressed]}>
-        <Text style={[styles.btnText, { color: SD.accent }, compact && styles.compactText]}>
-          {compact ? 'خفّض' : 'خفّض عند التجديد'}
-        </Text>
-      </Pressable>
-    );
-
+  const upgrade = !m.free && p.tier > m.tier;
   return (
     <Pressable
-      onPress={() => onBuy(p, 'new')}
+      onPress={() => onBuy(p, upgrade ? 'upgrade' : 'new')}
       style={({ pressed }) => [styles.btn, styles.earn, compact && styles.compact, pressed && styles.pressed]}>
-      {compact ? null : <Icon name="crown" size={16} color={colors.navy} strokeWidth={2} />}
-      <Text style={[styles.btnText, { color: colors.navy }, compact && styles.compactText]}>اشترك</Text>
+      {compact ? null : <Icon name={upgrade ? 'trend' : 'crown'} size={16} color={colors.navy} strokeWidth={2} />}
+      <Text style={[styles.btnText, { color: colors.navy }, compact && styles.compactText]}>
+        {upgrade ? (compact ? 'رقّي' : 'رقّي دلوقتي · ادفع الفرق') : 'اشترك'}
+      </Text>
     </Pressable>
   );
 }

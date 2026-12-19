@@ -1,40 +1,39 @@
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon } from '@/components/ui/Icon';
-import { dshort, fmt } from '@/features/seller/demo';
+import { dshort, fmt } from '@/features/seller/ledger';
 import {
   type CheckoutMode,
+  MembershipError,
   PACKAGES,
   TIER_COLORS,
+  checkoutMembership,
   checkoutQuote,
   packageByTier,
-  payMembership,
-  promoFor,
   useMembership,
 } from '@/features/seller/membership/model';
 import { SD, SimTag } from '@/features/seller/ui';
+import { useToast } from '@/components/ui/Toast';
 import { payoutAccounts } from '@/features/seller/withdraw';
 import { useSellerStore } from '@/store/seller';
 import { colors, fonts } from '@/theme';
 
-type Method = 'vf' | 'ip' | 'card' | 'fawry';
+type Method = 'vf' | 'ip';
 
 const METHODS: { k: Method; label: string; bg: string; tag: string }[] = [
-  { k: 'vf', label: 'فودافون كاش', bg: '#E60000', tag: 'VF' },
+  { k: 'vf', label: 'محفظة موبايل', bg: '#E60000', tag: 'VF' },
   { k: 'ip', label: 'إنستاباي', bg: '#5B2C83', tag: 'IP' },
-  { k: 'card', label: 'كارت بنكي', bg: '#1F2557', tag: 'CARD' },
-  { k: 'fawry', label: 'فوري', bg: '#F4B400', tag: 'FW' },
 ];
 
 const TITLES: Record<CheckoutMode, string> = { new: 'دفع العضوية', renew: 'تجديد العضوية', upgrade: 'ترقية العضوية' };
 
-/** Prototype `Mco()`: package summary → payment method → promo code → simulated pay. */
+/** Package summary → payment method → affiliate_checkout. Payment isn't collected yet: the package starts at once. */
 export default function MembershipCheckoutScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ pkg?: string; mode?: string }>();
@@ -43,43 +42,31 @@ export default function MembershipCheckoutScreen() {
   const defMethod: Method = profile?.payoutMethod === 'ip' ? 'ip' : 'vf';
   const mode: CheckoutMode = params.mode === 'renew' || params.mode === 'upgrade' ? params.mode : 'new';
   const pkg =
-    mode === 'renew'
-      ? packageByTier(m.scheduled ?? m.tier)
-      : (PACKAGES.find((p) => p.id === params.pkg) ?? packageByTier(m.tier));
+    mode === 'renew' ? packageByTier(m.tier) : (PACKAGES.find((p) => p.id === params.pkg) ?? packageByTier(2));
+  const [toast, showToast] = useToast();
 
   const key = `${mode}:${pkg.id}`;
   const [prevKey, setPrevKey] = useState(key);
   const [method, setMethod] = useState<Method>(defMethod);
-  const [draft, setDraft] = useState('');
-  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   if (key !== prevKey) {
     setPrevKey(key);
     setMethod(defMethod);
-    setDraft('');
-    setCode('');
     setBusy(false);
   }
 
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const pr = code ? promoFor(code) : null;
-  const promo = pr?.ok && mode !== 'upgrade' ? pr.promo : null;
-  const { base, discount, total } = checkoutQuote(m, mode, pkg, promo);
+  const { base, total } = checkoutQuote(m, mode, pkg);
   const [c1] = TIER_COLORS[pkg.tier];
   const accounts = payoutAccounts(profile);
   const hint: Record<Method, string> = {
-    vf: `هيوصلك طلب دفع على ${accounts.vf} (تجريبي)`,
-    ip: `هيتفتح إنستاباي على ${accounts.ip} (تجريبي)`,
-    card: 'كارت ينتهي بـ 4242 (تجريبي)',
-    fawry: 'هيطلعلك كود فوري تدفع بيه خلال 48 ساعة (تجريبي)',
+    vf: `من محفظتك${accounts.vf !== 'مش متضاف' ? ` ${accounts.vf}` : ''}`,
+    ip: `من إنستاباي${accounts.ip !== 'مش متضاف' ? ` ${accounts.ip}` : ''}`,
   };
   const when =
     mode === 'upgrade'
       ? `من ${m.name}`
       : mode === 'renew'
-        ? `من ${m.state === 'expired' ? 'النهارده' : dshort(m.end)}`
+        ? `من ${m.end ? dshort(m.end) : 'النهارده'}`
         : 'تبدأ النهارده';
 
   const pick = (k: Method) => {
@@ -87,15 +74,28 @@ export default function MembershipCheckoutScreen() {
     setMethod(k);
   };
 
-  const pay = () => {
+  const pay = async () => {
     if (busy) return;
     setBusy(true);
-    timer.current = setTimeout(() => {
-      const charge = payMembership(m, mode, pkg, method, promo);
+    try {
+      const charge = await checkoutMembership(mode, pkg, method);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace({
+        pathname: '/membership-success',
+        params: {
+          inv: charge.invoice,
+          mode,
+          pkg: charge.packageName,
+          amount: String(charge.amount),
+          end: charge.endsAt,
+        },
+      });
+    } catch (e) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      showToast(e instanceof MembershipError ? e.message : 'ما قدرناش نكمّل الدفع، جرّب تاني.');
+    } finally {
       setBusy(false);
-      router.replace({ pathname: '/membership-success', params: { inv: charge.id, mode } });
-    }, 900);
+    }
   };
 
   return (
@@ -112,12 +112,12 @@ export default function MembershipCheckoutScreen() {
         </Pressable>
         <View style={styles.flex}>
           <Text style={styles.h1}>{TITLES[mode]}</Text>
-          <Text style={styles.sub}>دفع تجريبي · مفيش فلوس حقيقية</Text>
+          <Text style={styles.sub}>الباقة بتبدأ على طول</Text>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <SimTag />
+        <SimTag text="الدفع لسه مش متوصّل · الباقة بتتفعّل من غير تحصيل" />
 
         <View style={styles.card3}>
           <View style={[styles.cosum, { backgroundImage: `linear-gradient(135deg, ${c1}59, #151A45)` }]}>
@@ -134,7 +134,6 @@ export default function MembershipCheckoutScreen() {
               label={mode === 'upgrade' ? `فرق ${m.daysLeft} يوم باقيين` : 'سعر الباقة'}
               value={`${fmt(base)} EGP`}
             />
-            {discount ? <SumRow label={`خصم ${promo?.code}`} value={`−${fmt(discount)} EGP`} /> : null}
             <SumRow label="الإجمالي" value={`${fmt(total)} EGP`} big />
           </View>
         </View>
@@ -162,36 +161,6 @@ export default function MembershipCheckoutScreen() {
           <Text style={[styles.cap, styles.capTop]}>{hint[method]}</Text>
         </View>
 
-        {mode !== 'upgrade' ? (
-          <View style={styles.card3}>
-            <Text style={styles.h3}>عندك كود خصم؟</Text>
-            <View style={styles.pcode}>
-              <TextInput
-                value={draft}
-                onChangeText={setDraft}
-                onSubmitEditing={() => setCode(draft.trim())}
-                placeholder="BAYA3"
-                placeholderTextColor={SD.muted}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                returnKeyType="done"
-                accessibilityLabel="كود الخصم"
-                style={styles.pcodeInput}
-              />
-              <Pressable
-                onPress={() => setCode(draft.trim())}
-                style={({ pressed }) => [styles.applyBtn, pressed && styles.pressed]}>
-                <Text style={styles.applyText}>طبّق</Text>
-              </Pressable>
-            </View>
-            {pr ? (
-              <Text style={[styles.cap, styles.capTop, { color: pr.ok ? '#62E39F' : '#FF8F86' }]}>
-                {pr.ok ? `خصم ${pr.promo.pct}% · ${pr.promo.ar}` : pr.why}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-
         <DashedBox color={SD.borderStrong} radius={14} strokeWidth={1} style={styles.disc}>
           <Icon name="shield" size={16} color={SD.accent} strokeWidth={2} />
           <Text style={styles.discText}>
@@ -202,7 +171,7 @@ export default function MembershipCheckoutScreen() {
 
       <View style={[styles.wfoot, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Pressable
-          onPress={pay}
+          onPress={() => void pay()}
           disabled={busy}
           style={({ pressed }) => [styles.btn, busy && styles.busy, pressed && styles.pressed]}>
           {busy ? (
@@ -210,9 +179,10 @@ export default function MembershipCheckoutScreen() {
           ) : (
             <Icon name="check" size={18} color={colors.navy} strokeWidth={2.4} />
           )}
-          <Text style={styles.btnText}>{busy ? 'بيتم الدفع…' : `ادفع ${fmt(total)} EGP (تجريبي)`}</Text>
+          <Text style={styles.btnText}>{busy ? 'بيتم الدفع…' : `ادفع ${fmt(total)} EGP`}</Text>
         </Pressable>
       </View>
+      {toast}
     </View>
   );
 }

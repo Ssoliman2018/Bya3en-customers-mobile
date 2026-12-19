@@ -5,20 +5,26 @@ import Animated, { ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/Icon';
-import { dshort, fmt } from '@/features/seller/demo';
-import { TIER_COLORS, useMembership } from '@/features/seller/membership/model';
+import { dshort, fmt } from '@/features/seller/ledger';
+import { PACKAGES, TIER_COLORS } from '@/features/seller/membership/model';
 import { SD } from '@/features/seller/ui';
-import { useMembershipStore } from '@/store/membership';
 import { colors, fonts } from '@/theme';
 
 /** Prototype `Mok()`: medal + "activated / renewed / upgraded" + invoice. */
 export default function MembershipSuccessScreen() {
   const insets = useSafeAreaInsets();
-  const { inv, mode } = useLocalSearchParams<{ inv?: string; mode?: string }>();
-  const m = useMembership();
-  const charge = useMembershipStore((s) => s.charges.find((c) => c.id === inv));
-  const [c1, c2] = TIER_COLORS[m.tier];
-  const title = mode === 'upgrade' ? `اترقّيت لـ ${m.name}` : mode === 'renew' ? 'عضويتك اتجددت' : 'عضويتك اتفعّلت';
+  const { inv, mode, pkg, amount, end } = useLocalSearchParams<{
+    inv?: string;
+    mode?: string;
+    pkg?: string;
+    amount?: string;
+    end?: string;
+  }>();
+  const name = pkg ?? '';
+  const tier = PACKAGES.find((p) => p.name === name)?.tier ?? 2;
+  const [c1, c2] = TIER_COLORS[tier];
+  const title = mode === 'upgrade' ? `اترقّيت لـ ${name}` : mode === 'renew' ? 'عضويتك اتجددت' : 'عضويتك اتفعّلت';
+  const endDate = end ? new Date(`${end.slice(0, 10)}T00:00:00`) : null;
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 16) }]}>
@@ -31,12 +37,12 @@ export default function MembershipSuccessScreen() {
         </Animated.View>
         <Text style={styles.h2}>{title}</Text>
         <Text style={styles.p}>
-          {m.name} شغّالة لحد {dshort(m.end)}.{'\n'}فاتورة <Text style={styles.num}>{charge?.id ?? ''}</Text> ·{' '}
-          <Text style={styles.num}>{fmt(charge?.amount ?? 0)}</Text> EGP
+          {name} شغّالة{endDate ? ` لحد ${dshort(endDate)}` : ''}.{'\n'}فاتورة{' '}
+          <Text style={styles.num}>{inv ?? ''}</Text> · <Text style={styles.num}>{fmt(Number(amount ?? 0))}</Text> EGP
         </Text>
         <View style={styles.sim}>
           <Text style={styles.simTag}>PROTOTYPE</Text>
-          <Text style={styles.simText}>دفع تجريبي</Text>
+          <Text style={styles.simText}>الدفع لسه مش متوصّل</Text>
         </View>
       </View>
 

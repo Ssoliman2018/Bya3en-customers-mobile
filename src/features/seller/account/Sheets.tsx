@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Icon } from '@/components/ui/Icon';
 import { SD } from '@/features/seller/ui';
-import { GOVERNORATES } from '@/store/seller';
+import { GOVERNORATES, PAYOUT_METHODS, type PayoutMethod, REGISTER_PAYOUT_METHODS } from '@/store/seller';
 import { colors, fonts } from '@/theme';
 
 type EditProps = {
@@ -76,6 +76,83 @@ export function EditProfileSheet({ visible, name, governorate, phone, onClose, o
   );
 }
 
+type PayoutProps = {
+  visible: boolean;
+  method: PayoutMethod;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSave: (v: { method: PayoutMethod; account: string }) => void;
+};
+
+/** Where withdrawals go: one mobile wallet or InstaPay account. */
+export function PayoutSheet({ visible, method, busy, error, onClose, onSave }: PayoutProps) {
+  const [draft, setDraft] = useState<{ method: PayoutMethod; account: string }>({ method, account: '' });
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) setDraft({ method, account: '' });
+  }
+  const account = draft.account.trim();
+  const valid =
+    draft.method === 'vf'
+      ? /^01[0125]\d{8}$/.test(account.replace(/\D/g, ''))
+      : /^01[0125]\d{8}$/.test(account.replace(/\D/g, '')) || /^[a-z0-9._-]{2,40}@instapay$/i.test(account);
+
+  return (
+    <BottomSheet
+      dark
+      visible={visible}
+      onClose={onClose}
+      title="غيّر حساب السحب"
+      headerAction={{ label: 'اقفل', onPress: onClose }}
+      footer={
+        <Pressable
+          disabled={!valid || busy}
+          onPress={() => onSave({ method: draft.method, account })}
+          style={({ pressed }) => [styles.primary, (!valid || busy) && styles.disabled, pressed && styles.pressed]}>
+          <Icon name="check" size={18} color={colors.navy} strokeWidth={2.4} />
+          <Text style={styles.primaryText}>{busy ? 'بيتحفظ…' : 'احفظ'}</Text>
+        </Pressable>
+      }>
+      <Text style={styles.label}>الطريقة</Text>
+      <View style={styles.gov}>
+        {REGISTER_PAYOUT_METHODS.map((m) => {
+          const on = draft.method === m;
+          return (
+            <Pressable
+              key={m}
+              onPress={() => setDraft((d) => ({ ...d, method: m }))}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              style={[styles.govItem, on && styles.govOn]}>
+              <Text style={[styles.govText, on && styles.govTextOn]}>{PAYOUT_METHODS[m].name}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Text style={styles.label}>{draft.method === 'vf' ? 'رقم المحفظة' : 'رقم أو عنوان إنستاباي'}</Text>
+      <TextInput
+        value={draft.account}
+        onChangeText={(v) => setDraft((d) => ({ ...d, account: v }))}
+        placeholder={draft.method === 'vf' ? '01xxxxxxxxx' : 'name@instapay'}
+        placeholderTextColor={SD.muted}
+        keyboardType={draft.method === 'vf' ? 'phone-pad' : 'email-address'}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={styles.input}
+      />
+      {error ? <Text style={styles.err}>{error}</Text> : null}
+      <View style={[styles.note, { marginTop: 12 }]}>
+        <Text style={styles.noteText}>
+          الحساب لازم يكون باسمك. أول سحب بعد التغيير بياخد مراجعة زيادة عشان نحمي فلوسك لو حد غيّره من غيرك.
+        </Text>
+      </View>
+    </BottomSheet>
+  );
+}
+
 /** Prototype `logoutSheet()`. */
 export function LogoutSheet({
   visible,
@@ -106,7 +183,7 @@ export function LogoutSheet({
       }>
       <Text style={styles.lead}>هتخرج من حساب البيّاع وترجع لتطبيق التسوّق. لينكاتك وأرباحك هتفضل محفوظة.</Text>
       <View style={styles.note}>
-        <Text style={styles.noteText}>تجريبي: الخروج بيرجّعك لوضع التسوّق، وتقدر ترجع تسجّل من «ابدأ الربح الآن».</Text>
+        <Text style={styles.noteText}>تقدر ترجع لحساب البيّاع في أي وقت من زرار «بيع» فوق.</Text>
       </View>
     </BottomSheet>
   );
@@ -188,6 +265,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   primary: {
+    flex: 1,
     height: 50,
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -209,6 +287,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.98 }],
   },
   footRow: {
+    flex: 1,
     flexDirection: 'row-reverse',
     gap: 10,
   },

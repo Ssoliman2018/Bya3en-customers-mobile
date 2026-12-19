@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DashedBox } from '@/components/ui/DashedBox';
 import { Icon } from '@/components/ui/Icon';
-import { type LinkSummary, dshort, fmt } from '@/features/seller/demo';
+import { type LinkSummary, dshort, fmt } from '@/features/seller/ledger';
 import { linkDisplay } from '@/features/seller/links';
 import { SD } from '@/features/seller/ui';
 import { colors, fonts } from '@/theme';
@@ -32,6 +32,7 @@ export const LinkCard = memo(function LinkCard({ link: l, nested, onCopy, onShar
           <View style={styles.mtRow}>
             <Text style={styles.mt}>
               {dshort(l.created)} · {l.camp}
+              {l.active ? '' : ' · متوقف'}
             </Text>
             {l.isNew ? (
               <View style={styles.newTag}>

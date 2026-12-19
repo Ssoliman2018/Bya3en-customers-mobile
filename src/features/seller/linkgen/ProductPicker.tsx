@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { useCatalogCategories } from '@/features/catalog/api';
-import { fmt } from '@/features/seller/demo';
+import { fmt } from '@/features/seller/ledger';
 import { usePromoteProducts } from '@/features/seller/promote/api';
 import { SD } from '@/features/seller/ui';
 import { commissionEgp } from '@/lib/productCard';

@@ -1,67 +1,144 @@
-import { useMemo } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Linking, Share } from 'react-native';
 
-import { type LinkSummary, ledgerLinks, useSellerLedger } from '@/features/seller/demo';
+import { CHANNEL_AR, type LinkSummary, useSellerKey } from '@/features/seller/ledger';
+import { rewriteLocalUrl } from '@/lib/devHost';
+import { queryClient } from '@/lib/queryClient';
+import { supabase } from '@/lib/supabase';
 import { useSellerStore } from '@/store/seller';
-import { useSellerLinksStore } from '@/store/sellerLinks';
 import { formatNumber } from '@/theme';
 import type { ProductCardData } from '@/types/product';
 
-const LINK_HOST = 'bayya3een.app/r/';
-/** Shown before a seller registers (matches the prototype's sample seller). */
-export const DEMO_SELLER_CODE = 'AHMED24';
+/** The web store that serves /l/<code> (link preview, click, then the product page). */
+const STORE_URL = (process.env.EXPO_PUBLIC_STORE_URL ?? 'https://bayya3een.app').replace(/\/+$/, '');
+const STORE_HOST = STORE_URL.replace(/^https?:\/\//, '');
 
 export function currentSellerCode() {
-  return useSellerStore.getState().profile?.code ?? DEMO_SELLER_CODE;
+  return useSellerStore.getState().profile?.code ?? null;
 }
 
 export function useSellerCode() {
-  return useSellerStore((s) => s.profile?.code ?? DEMO_SELLER_CODE);
+  return useSellerStore((s) => s.profile?.code ?? null);
 }
 
-/** Small stable number per product id, used for link suffixes and demo stats. */
-export function productHash(id: string) {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return h;
+export const linkDisplay = (code: string) => `${STORE_HOST}/l/${code}`;
+export const productPageUrl = (slug: string) => `${STORE_URL}/p/${slug}`;
+export const linkUrl = (code: string) => `${STORE_URL}/l/${code}`;
+
+export function promoCaption(p: Pick<ProductCardData, 'nameAr' | 'priceEgp'>, url: string) {
+  return `🔥 ${p.nameAr}\nبـ ${formatNumber(p.priceEgp)} EGP بس، وبخصم كمان لو طلبت من اللينك ده\nتوصيل لحد البيت 👇\n${url}`;
 }
 
-/** Prototype `genCode()`: `<SELLER>-<n><letter><nn>`, e.g. AHMED24-10Q80. */
-export function productLinkCode(productId: string, sellerCode = currentSellerCode()) {
-  const n = productHash(productId) % 100;
-  return `${sellerCode}-${n}${'XKQ7MZ'[n % 6]}${((n * 37) % 90) + 10}`;
-}
+/* ── server ──────────────────────────────────────────────────────────── */
 
-/** Prototype `lggen`: a fresh code per generation, `<SELLER>-<n><letter><nn>`. */
-export function newLinkCode(productId: string, existing: number, sellerCode = currentSellerCode()) {
-  const n = productHash(productId) % 100;
-  return `${sellerCode}-${n}${'XKQ7MZPRT'[(existing + n) % 9]}${(existing * 7 + n) % 90}`;
-}
+export type LinkChannel = 'whatsapp' | 'facebook' | 'instagram' | 'telegram' | 'tiktok' | 'copy';
 
-export const linkDisplay = (code: string) => `${LINK_HOST}${code}`;
-export const linkUrl = (code: string) => `https://${LINK_HOST}${code}`;
+type LinkRow = {
+  id: string;
+  code: string;
+  channel: string;
+  active: boolean;
+  createdAt: string;
+  productId: string;
+  productName: string;
+  imageUrl: string | null;
+  clicks: number;
+  orders: number;
+  expected: number | string;
+  earned: number | string;
+};
 
-export function productLinkUrl(productId: string, sellerCode?: string) {
-  return linkUrl(productLinkCode(productId, sellerCode));
-}
+const LINK_ERRORS: Record<string, string> = {
+  affiliate_not_active: 'حسابك لسه بيتراجع أو متوقف، فمش هتقدر تعمل لينكات دلوقتي.',
+  product_not_promotable: 'المنتج ده مش متاح للترويج دلوقتي.',
+  invalid_channel: 'اختار قناة المشاركة تاني.',
+  no_affiliate: 'سجّل كبيّاع الأول.',
+};
 
-/** Demo conversion rate and promoter count (prototype `convOf` / `84 + id*3`). */
-export function promoStats(p: Pick<ProductCardData, 'id' | 'commissionRate'>) {
-  const h = productHash(p.id);
+export class LinkError extends Error {}
+
+/** The seller's links with clicks, orders and commissions per link (my_affiliate_links). */
+export function useSellerLinks() {
+  const code = useSellerKey();
+  const q = useQuery({
+    queryKey: ['seller', code, 'links'],
+    enabled: !!code,
+    queryFn: async (): Promise<LinkSummary[]> => {
+      const { data, error } = await supabase.rpc('my_affiliate_links');
+      if (error) throw error;
+      const now = Date.now();
+      return (data as LinkRow[]).map((l) => {
+        const created = new Date(l.createdAt);
+        return {
+          id: l.id,
+          code: l.code,
+          productId: l.productId,
+          productName: l.productName,
+          imageUrl: rewriteLocalUrl(l.imageUrl),
+          camp: CHANNEL_AR[l.channel] ?? l.channel,
+          created,
+          clicks: Number(l.clicks),
+          orders: Number(l.orders),
+          est: Number(l.expected),
+          conf: Number(l.earned),
+          active: l.active,
+          isNew: now - created.getTime() < 864e5,
+        };
+      });
+    },
+  });
   return {
-    conv: 3.2 + (h % 5) * 0.4 + (p.commissionRate >= 10 ? 0.6 : 0),
-    promoters: 84 + (h % 140) * 3,
+    links: q.data ?? NO_LINKS,
+    isLoading: q.isLoading,
+    isError: q.isError,
+    refetch: q.refetch,
   };
 }
 
-export function promoCaption(p: Pick<ProductCardData, 'nameAr' | 'priceEgp'>, url: string) {
-  return `🔥 ${p.nameAr}\nبـ ${formatNumber(p.priceEgp)} EGP بس\nتوصيل لحد البيت والدفع عند الاستلام 👇\n${url}`;
+const NO_LINKS: LinkSummary[] = [];
+
+export type CreatedLink = {
+  id: string;
+  code: string;
+  url: string;
+  isNew: boolean;
+};
+
+/** One link per product and channel: asking again returns the same code. */
+export async function createLink(productId: string, channel: LinkChannel): Promise<CreatedLink> {
+  const before = queryClient.getQueryData<LinkSummary[]>(['seller', currentSellerCode(), 'links']);
+  const { data, error } = await supabase.rpc('create_affiliate_link', {
+    p_product: productId,
+    p_channel: channel,
+  });
+  if (error) {
+    if (__DEV__) console.warn('[create_affiliate_link]', error.message);
+    throw new LinkError(LINK_ERRORS[error.message] ?? 'ما قدرناش نعمل اللينك، جرّب تاني.');
+  }
+  const row = data as { id: string; code: string };
+  void queryClient.invalidateQueries({
+    queryKey: ['seller', currentSellerCode(), 'links'],
+  });
+  return {
+    id: row.id,
+    code: row.code,
+    url: linkUrl(row.code),
+    isNew: !before?.some((l) => l.id === row.id),
+  };
 }
 
-/** Opens the native share sheet with the seller's referral link (copy is available there too). */
-export function shareProductLink(p: ProductCardData, withCaption: boolean) {
-  const url = productLinkUrl(p.id);
-  return Share.share({ message: withCaption ? promoCaption(p, url) : `${p.nameAr}\n${url}` });
+export function useCreateLink() {
+  return useMutation({
+    mutationFn: ({ productId, channel }: { productId: string; channel: LinkChannel }) => createLink(productId, channel),
+  });
+}
+
+/** Opens the native share sheet with the seller's own link for this product. */
+export async function shareProductLink(p: ProductCardData, withCaption: boolean) {
+  const { url } = await createLink(p.id, 'copy');
+  return Share.share({
+    message: withCaption ? promoCaption(p, url) : `${p.nameAr}\n${url}`,
+  });
 }
 
 export type ShareChannel = 'whatsapp' | 'facebook' | 'telegram';
@@ -80,25 +157,19 @@ export async function shareToChannel(channel: ShareChannel, message: string, url
   }
 }
 
-/** Links generated on this device (newest first) followed by the demo history. */
-export function useSellerLinks() {
-  const code = useSellerCode();
-  const generated = useSellerLinksStore((s) => s.links);
-  const { ledger } = useSellerLedger();
-  return useMemo<LinkSummary[]>(() => {
-    const mine = generated.map((l) => ({
-      code: l.code,
-      productId: l.productId,
-      productName: l.productName,
-      imageUrl: l.imageUrl,
-      camp: l.camp,
-      created: new Date(l.createdAt),
-      clicks: 0,
-      orders: 0,
-      est: 0,
-      conf: 0,
-      isNew: true,
-    }));
-    return [...mine, ...(ledger ? ledgerLinks(ledger, code) : [])];
-  }, [generated, ledger, code]);
+/**
+ * The seller's real share of one product (discount minus the customer's and Bayya3een's parts), or null when the
+ * product can't be promoted right now.
+ */
+export function useAffiliateShare(productId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['affiliate-share', productId],
+    enabled: enabled && !!productId,
+    queryFn: async (): Promise<number | null> => {
+      const { data, error } = await supabase.rpc('affiliate_shares', { p_products: [productId] });
+      if (error) throw error;
+      const v = (data as Record<string, number | string>)[productId!];
+      return v != null && Number(v) > 0 ? Number(v) : null;
+    },
+  });
 }

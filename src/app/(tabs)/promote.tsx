@@ -27,7 +27,8 @@ import { fonts } from '@/theme';
 import type { ProductCardData } from '@/types/product';
 
 type CatItem = { id: string | null; nameAr: string };
-const HOT = ['الأعلى النهارده', 'رائج بين البيّاعين'];
+/** Badge on the first card: says why it is first under the chosen sort. */
+const TOP: Record<PromoteSort, string> = { rate: 'أعلى نسبة', earn: 'أعلى ربح', pop: 'الأكثر مبيعاً' };
 
 export default function PromoteScreen() {
   const insets = useSafeAreaInsets();
@@ -163,7 +164,7 @@ export default function PromoteScreen() {
         renderItem={({ item, index }) => (
           <PromoteCard
             product={item}
-            hot={index < 2 && sort !== 'pop' ? HOT[index] : null}
+            hot={index === 0 ? TOP[sort] : null}
             onOpen={openProduct}
             onGenerate={generate}
             onShare={share}
@@ -190,7 +191,9 @@ export default function PromoteScreen() {
         }
         ListFooterComponent={
           <DashedBox color={SD.borderStrong} radius={14} strokeWidth={1} style={styles.footNote}>
-            <Text style={styles.footText}>الأسعار والعمولات ومعدلات التحويل بيانات تجريبية.</Text>
+            <Text style={styles.footText}>
+              النسبة هي نصيبك من سعر المنتج، بعد خصم العميل ونصيب بياعين. العميل بياخد خصم لما يطلب من لينكك.
+            </Text>
           </DashedBox>
         }
         contentContainerStyle={styles.listContent}

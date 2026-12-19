@@ -8,10 +8,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/Icon';
 import { BarChart, Kpi, period } from '@/features/seller/dashboard/Analytics';
-import { type ChartPoint, CHANNELS, dshort, fmt, ledgerSeries, useSellerLedger } from '@/features/seller/demo';
+import { type ChartPoint, CHANNELS, dshort, fmt, ledgerSeries, useSellerLedger } from '@/features/seller/ledger';
 import { LockCard } from '@/features/seller/membership/LockCard';
 import { activeTier, useMembership } from '@/features/seller/membership/model';
-import { SD, SimTag, StatusBadge } from '@/features/seller/ui';
+import { SD, StatusBadge } from '@/features/seller/ui';
 import { colors, fonts } from '@/theme';
 
 type Range = 7 | 30 | 90;
@@ -77,8 +77,6 @@ export default function SalesScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <SimTag />
-
         {tier < 2 ? (
           <LockCard need={2} what="التحليلات المتقدمة" style={styles.lockTop} />
         ) : !data ? null : (
@@ -206,7 +204,7 @@ export default function SalesScreen() {
               ))}
               {data.inRange.length > MAX_ROWS ? (
                 <Text style={[styles.cap, styles.more]}>
-                  وكمان <Text style={styles.num}>{data.inRange.length - MAX_ROWS}</Text> طلب… (تجريبي)
+                  وكمان <Text style={styles.num}>{data.inRange.length - MAX_ROWS}</Text> طلب…
                 </Text>
               ) : null}
             </View>

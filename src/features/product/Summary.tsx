@@ -107,13 +107,10 @@ export function PriceCard({ price, old, discount }: { price: number; old: number
           </>
         ) : null}
       </Text>
-      {price >= 1000 ? (
+      {price > 0 ? (
         <View style={styles.inst}>
           <Icon name="card" size={20} color={colors.accentText} />
-          <Text style={styles.instText}>
-            قسّطها على <Text style={styles.latin}>12</Text> شهر بـ{' '}
-            <Text style={styles.instStrong}>{formatNumber(Math.ceil(price / 12))} EGP</Text> في الشهر من غير فوايد
-          </Text>
+          <Text style={styles.instText}>الدفع مقدّم بإنستاباي أو محفظة موبايل، وتأكيد الطلب بعد الدفع</Text>
         </View>
       ) : null}
     </View>
@@ -125,15 +122,14 @@ export function CommissionPanel({
   rate,
   projection,
   onProjection,
-  promoters,
-  conversion,
+  holdDays,
 }: {
   price: number;
   rate: number;
   projection: number;
   onProjection: (n: number) => void;
-  promoters: number;
-  conversion: number;
+  /** Days after delivery before a commission can be withdrawn (from the server). */
+  holdDays: number;
 }) {
   const earn = Math.round((price * rate) / 100);
   const step = (d: number) => {
@@ -187,14 +183,9 @@ export function CommissionPanel({
           قطعة = <Text style={styles.projStrong}>{formatNumber(earn * projection)} EGP</Text>
         </Text>
       </View>
-      <View style={styles.cpStats}>
-        <Stat label="بيّاعين بيروّجوه" value={String(promoters)} />
-        <Stat label="معدل التحويل" value={`${conversion.toFixed(1)}%`} />
-        <Stat label="العمولة المتاحة" value={rate >= 10 ? 'عالية' : 'عادية'} arabic />
-      </View>
       <Text style={styles.cpNote}>
-        العمولة بتبقى متاحة للسحب بعد <Text style={styles.latin}>14</Text> يوم من التسليم لو الطلب متلغاش أو اترجع أو
-        عليه نزاع. قواعد مؤقتة للنموذج التجريبي وقابلة للتعديل من الإدارة.
+        العمولة بتتحسب لما العميل يطلب من لينكك، وبتبقى متاحة للسحب بعد <Text style={styles.latin}>{holdDays}</Text> يوم
+        من التسليم لو الطلب ما اترجعش.
       </Text>
     </View>
   );

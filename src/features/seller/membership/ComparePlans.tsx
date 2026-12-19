@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { fmt } from '@/features/seller/demo';
+import { fmt } from '@/features/seller/ledger';
 import { FEATURES, type Membership, PACKAGES } from '@/features/seller/membership/model';
 import { type CtaHandlers, PackageCta } from '@/features/seller/membership/PackageCta';
 import { SD, STATUS } from '@/features/seller/ui';

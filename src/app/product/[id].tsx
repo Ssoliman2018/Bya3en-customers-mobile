@@ -27,7 +27,8 @@ import {
   TitleBlock,
 } from '@/features/product/Summary';
 import { HEART } from '@/features/product/tokens';
-import { currentSellerCode } from '@/features/seller/links';
+import { useBalance } from '@/features/seller/ledger';
+import { LinkError, createLink, productPageUrl, promoCaption, useAffiliateShare } from '@/features/seller/links';
 import { useCartCount, useCartStore } from '@/store/cart';
 import { useCatalogStore } from '@/store/catalog';
 import { useFavoritesStore, useIsFavorite } from '@/store/favorites';
@@ -37,7 +38,6 @@ import { colors, fonts, formatNumber } from '@/theme';
 import type { ProductCardData } from '@/types/product';
 
 const STICKY_AFTER = 380;
-const SHARE_BASE = 'https://bayya3een.app/p/';
 
 const SIZE_TITLE: Record<string, string> = {
   mobiles: 'السعة',
@@ -69,6 +69,8 @@ export default function ProductScreen() {
   const [sizeIdx, setSizeIdx] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
   const [projection, setProjection] = useState(10);
+  const myShare = useAffiliateShare(id, sell);
+  const balance = useBalance();
   const [tab, setTab] = useState<DetailTab>('specs');
   const [added, setAdded] = useState(false);
 
@@ -140,6 +142,8 @@ export default function ProductScreen() {
         priceEgp: price,
         imageUrl: photos[0]?.url ?? p.imageUrl,
         options: optionsLabel,
+        colorIndex: p.colors.length ? colorIdx : null,
+        sizeIndex: p.sizes.length ? activeSizeIdx : null,
       },
       sell ? 1 : qty,
     );
@@ -147,19 +151,29 @@ export default function ProductScreen() {
     return true;
   };
 
-  const share = (withRef: boolean) => {
+  /** In sell mode the shared link is the seller's own, so orders from it earn a commission. */
+  const sellerLink = async () => {
+    if (!p) return null;
+    try {
+      return (await createLink(p.id, 'copy')).url;
+    } catch (e) {
+      Alert.alert('هنشارك لينك عادي', e instanceof LinkError ? e.message : 'ما قدرناش نعمل لينكك دلوقتي.');
+      return null;
+    }
+  };
+
+  const share = async (withRef: boolean) => {
     if (!p) return;
-    const url = `${SHARE_BASE}${p.slug}${withRef ? `?ref=${currentSellerCode()}` : ''}`;
+    const url = (withRef ? await sellerLink() : null) ?? productPageUrl(p.slug);
     void Share.share({
       message: `${p.nameAr}\n${formatNumber(price)} EGP على بياعين\n${url}`,
     });
   };
 
-  const promote = () => {
+  const promote = async () => {
     if (!p) return;
-    void Share.share({
-      message: `🔥 ${p.nameAr}\nبـ ${formatNumber(price)} EGP بس${discount ? ` (خصم ${discount}%)` : ''}\nتوصيل لحد البيت والدفع عند الاستلام 👇\n${SHARE_BASE}${p.slug}?ref=${currentSellerCode()}`,
-    });
+    const url = (await sellerLink()) ?? productPageUrl(p.slug);
+    void Share.share({ message: promoCaption({ nameAr: p.nameAr, priceEgp: price }, url) });
   };
 
   const showReviews = () => {
@@ -176,7 +190,7 @@ export default function ProductScreen() {
         <Icon name="back" size={24} color={colors.ink} />
       </RoundButton>
       <View style={styles.hdrGroup}>
-        <RoundButton label="مشاركة" onPress={() => share(sell)}>
+        <RoundButton label="مشاركة" onPress={() => void share(sell)}>
           <Icon name="share" size={22} color={colors.ink} />
         </RoundButton>
         <RoundButton
@@ -245,15 +259,16 @@ export default function ProductScreen() {
           />
           <PriceCard price={price} old={old} discount={discount} />
 
-          {sell ? (
+          {sell && myShare.data ? (
             <CommissionPanel
               price={price}
-              rate={p.commissionRate}
+              rate={myShare.data}
               projection={projection}
               onProjection={setProjection}
-              promoters={84 + (seed % 60) * 3}
-              conversion={3.2 + (seed % 5) * 0.4}
+              holdDays={balance.data?.holdDays ?? 21}
             />
+          ) : sell && myShare.isSuccess ? (
+            <Text style={styles.noShare}>المنتج ده مش متاح للترويج دلوقتي، فمفيش عليه عمولة.</Text>
           ) : null}
 
           <ColorOptions options={p.colors} value={colorIdx} onChange={setColorIdx} />
@@ -325,7 +340,7 @@ export default function ProductScreen() {
         onBuyNow={() => {
           if (add()) router.navigate('/cart');
         }}
-        onPromote={promote}
+        onPromote={() => void promote()}
         onLink={() => router.navigate({ pathname: '/link-generator', params: { id: p.id } })}
       />
     </View>
@@ -363,6 +378,18 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingBottom: 16,
+  },
+  noShare: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: colors.surface200,
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 20,
+    color: colors.navy,
+    textAlign: 'right',
+    writingDirection: 'rtl',
   },
   body: {
     marginTop: -24,

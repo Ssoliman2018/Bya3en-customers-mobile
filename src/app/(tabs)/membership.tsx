@@ -1,17 +1,13 @@
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon, type IconName } from '@/components/ui/Icon';
-import { Switch } from '@/components/ui/Switch';
-import { dshort, fmt } from '@/features/seller/demo';
+import { Icon } from '@/components/ui/Icon';
+import { dshort, fmt } from '@/features/seller/ledger';
 import { FEATURES, PAY_METHODS, TIER_COLORS, TIER_NAMES, useMembership } from '@/features/seller/membership/model';
 import { MembershipBanner } from '@/features/seller/membership/Banner';
-import { SD, STATUS, SimTag } from '@/features/seller/ui';
-import { type MembershipTest, useMembershipStore } from '@/store/membership';
-import { useSellerStore } from '@/store/seller';
+import { SD, STATUS } from '@/features/seller/ui';
 import { colors, fonts } from '@/theme';
 
 const STATE_BADGE = {
@@ -20,31 +16,13 @@ const STATE_BADGE = {
   expired: { ...STATUS.cancelled, label: 'منتهية' },
 };
 const PAY_KIND = { new: 'اشتراك', renewal: 'تجديد', upgrade: 'ترقية' };
-const AUTO_RENEW_FROM: Record<string, string> = { vf: 'فودافون كاش', ip: 'إنستاباي', bank: 'فودافون كاش' };
-const TESTS: [Exclude<MembershipTest, null>, IconName, string][] = [
-  ['soon', 'clock', 'خليها تخلص بعد 5 أيام'],
-  ['grace', 'alert', 'انتهت من يومين (سماح)'],
-  ['exp', 'x', 'انتهت بعد فترة السماح'],
-];
 
 export default function MembershipScreen() {
   const insets = useSafeAreaInsets();
   const m = useMembership();
-  const test = useMembershipStore((s) => s.test);
-  const payout = useSellerStore((s) => s.profile?.payoutMethod ?? 'vf');
-  const changed = useMembershipStore((s) => s.charges.length > 0);
   const [c1, c2] = TIER_COLORS[m.tier];
   const badge = STATE_BADGE[m.state];
   const expired = m.state === 'expired';
-
-  const toggleAuto = () => {
-    void Haptics.selectionAsync();
-    useMembershipStore.getState().setAutoRenew(!m.autoRenew);
-  };
-  const runTest = (k: MembershipTest) => {
-    void Haptics.selectionAsync();
-    useMembershipStore.getState().setTest(test === k ? null : k);
-  };
 
   return (
     <View style={styles.screen}>
@@ -60,13 +38,11 @@ export default function MembershipScreen() {
         </Pressable>
         <View style={styles.shText}>
           <Text style={styles.h1}>عضويتي</Text>
-          <Text style={styles.sub}>اشتراك البيّاع · بيتجدد كل 3 شهور</Text>
+          <Text style={styles.sub}>Starter مجانية · Pro و Elite كل 3 شهور</Text>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <SimTag />
-
         <View
           style={[
             styles.mcard,
@@ -84,68 +60,76 @@ export default function MembershipScreen() {
               <Text style={[styles.badgeText, { color: badge.fg }]}>{badge.label}</Text>
             </View>
           </View>
-          <Text style={styles.pr}>
-            <Text style={styles.prBig}>{fmt(m.price)}</Text> EGP / <Text style={styles.num}>{m.days}</Text> يوم
-          </Text>
-
-          <View style={styles.dates}>
-            <View style={styles.date}>
-              <Icon name="calendar" size={14} color={SD.soft} strokeWidth={2} />
-              <Text style={styles.dateText}>من {dshort(m.start)}</Text>
-            </View>
-            <Text style={styles.dateText}>لحد {dshort(m.end)}</Text>
-          </View>
-          <View style={styles.bar}>
-            <View
-              style={[
-                styles.barFill,
-                {
-                  width: `${expired ? 100 : (m.used / m.days) * 100}%`,
-                  backgroundImage: `linear-gradient(90deg, ${c1}, ${c2})`,
-                },
-              ]}
-            />
-          </View>
-          <Text style={styles.left}>
-            {expired ? 'انتهت من ' : 'باقي '}
-            <Text style={styles.leftNum}>{Math.abs(m.daysLeft)}</Text> يوم
-          </Text>
-
-          {m.scheduled && !expired ? (
-            <View style={styles.sched}>
-              <Icon name="clock" size={14} color="#FFFFFF" strokeWidth={2} />
-              <Text style={styles.schedText}>
-                هتتحوّل لـ <Text style={styles.schedBold}>{TIER_NAMES[m.scheduled]}</Text> عند التجديد {dshort(m.end)}
+          {m.free ? (
+            <>
+              <Text style={styles.pr}>
+                <Text style={styles.prBig}>مجانية</Text> · من غير مدة
               </Text>
-              <Pressable onPress={() => useMembershipStore.getState().setScheduled(null)} hitSlop={8}>
-                <Text style={styles.schedCancel}>إلغاء</Text>
-              </Pressable>
-            </View>
-          ) : null}
+              <Text style={styles.left}>
+                {m.lapsed
+                  ? `باقة ${m.lapsed.name} خلصت ${dshort(m.lapsed.end)}، ورجعت لـ Starter. لينكاتك وعمولاتك زي ما هي.`
+                  : 'كل لينكاتك وعمولاتك شغّالة. Pro و Elite بيفتحوا أدوات زيادة، مش عمولة أعلى.'}
+              </Text>
+              <View style={styles.acts}>
+                <Pressable
+                  onPress={() => router.navigate('/packages')}
+                  style={({ pressed }) => [styles.btn, styles.btnEarn, pressed && styles.pressed]}>
+                  <Icon name="crown" size={18} color={colors.navy} strokeWidth={2} />
+                  <Text style={[styles.btnText, { color: colors.navy }]}>شوف الباقات</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : (
+            <>
+              <Text style={styles.pr}>
+                <Text style={styles.prBig}>{fmt(m.price)}</Text> EGP / <Text style={styles.num}>{m.days}</Text> يوم
+              </Text>
 
-          <View style={styles.acts}>
-            <Pressable
-              onPress={() => router.navigate({ pathname: '/membership-checkout', params: { mode: 'renew' } })}
-              style={({ pressed }) => [styles.btn, styles.btnEarn, pressed && styles.pressed]}>
-              <Icon name="ret" size={18} color={colors.navy} strokeWidth={2} />
-              <Text style={[styles.btnText, { color: colors.navy }]}>{expired ? 'جدّد العضوية' : 'جدّد دلوقتي'}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => router.navigate('/packages')}
-              style={({ pressed }) => [styles.btn, styles.btnGhost, pressed && styles.pressed]}>
-              <Icon name="crown" size={18} color="#FFFFFF" strokeWidth={2} />
-              <Text style={[styles.btnText, { color: '#FFFFFF' }]}>غيّر الباقة</Text>
-            </Pressable>
-          </View>
+              <View style={styles.dates}>
+                <View style={styles.date}>
+                  <Icon name="calendar" size={14} color={SD.soft} strokeWidth={2} />
+                  <Text style={styles.dateText}>من {dshort(m.start)}</Text>
+                </View>
+                {m.end ? <Text style={styles.dateText}>لحد {dshort(m.end)}</Text> : null}
+              </View>
+              <View style={styles.bar}>
+                <View
+                  style={[
+                    styles.barFill,
+                    {
+                      width: `${(m.used / m.days) * 100}%`,
+                      backgroundImage: `linear-gradient(90deg, ${c1}, ${c2})`,
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={styles.left}>
+                باقي <Text style={styles.leftNum}>{Math.max(0, m.daysLeft)}</Text> يوم، وبعدها بترجع لـ Starter المجانية
+                لو ما جدّدتش.
+              </Text>
 
-          <Pressable
-            onPress={toggleAuto}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: m.autoRenew }}
-            style={styles.ar}>
-            <Text style={styles.arText}>تجديد تلقائي من {AUTO_RENEW_FROM[payout]}</Text>
-            <Switch on={m.autoRenew} color={colors.orange} />
-          </Pressable>
+              <View style={styles.acts}>
+                <Pressable
+                  onPress={() =>
+                    router.navigate({
+                      pathname: '/membership-checkout',
+                      params: { mode: 'renew' },
+                    })
+                  }
+                  style={({ pressed }) => [styles.btn, styles.btnEarn, pressed && styles.pressed]}>
+                  <Icon name="ret" size={18} color={colors.navy} strokeWidth={2} />
+                  <Text style={[styles.btnText, { color: colors.navy }]}>جدّد دلوقتي</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => router.navigate('/packages')}
+                  style={({ pressed }) => [styles.btn, styles.btnGhost, pressed && styles.pressed]}>
+                  <Icon name="crown" size={18} color="#FFFFFF" strokeWidth={2} />
+                  <Text style={[styles.btnText, { color: '#FFFFFF' }]}>غيّر الباقة</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.arText}>التجديد يدوي: التجديد قبل ما تخلص بيضيف المدة على آخرها.</Text>
+            </>
+          )}
         </View>
 
         <MembershipBanner membership={m} />
@@ -180,6 +164,7 @@ export default function MembershipScreen() {
 
         <View style={styles.card3}>
           <Text style={styles.h3}>مدفوعات العضوية</Text>
+          {m.payments.length ? null : <Text style={styles.capBottom}>مفيش مدفوعات لسه.</Text>}
           {m.payments.map((p, i) => (
             <View key={p.id} style={[styles.row, i === m.payments.length - 1 && styles.rowLast]}>
               <View style={styles.rowIc}>
@@ -190,7 +175,7 @@ export default function MembershipScreen() {
                   {PAY_KIND[p.kind]} · {p.pkg}
                 </Text>
                 <Text style={styles.rowMeta}>
-                  <Text style={styles.num}>{p.id}</Text> · {dshort(p.date)} · {PAY_METHODS[p.method]}
+                  <Text style={styles.num}>{p.id}</Text> · {dshort(p.date)} · {PAY_METHODS[p.method] ?? p.method}
                 </Text>
               </View>
               <View style={styles.rowAmt}>
@@ -215,6 +200,7 @@ export default function MembershipScreen() {
 
         <View style={styles.card3}>
           <Text style={styles.h3}>سجل العضوية</Text>
+          {m.history.length ? null : <Text style={styles.capBottom}>إنت على Starter من أول ما اتسجّلت.</Text>}
           {m.history.map((h, i) => (
             <View key={`${h.what}-${i}`} style={[styles.row, i === m.history.length - 1 && styles.rowLast]}>
               <View style={styles.rowTx}>
@@ -226,37 +212,6 @@ export default function MembershipScreen() {
               <Text style={styles.rowAmtText}>{fmt(h.amount)} EGP</Text>
             </View>
           ))}
-        </View>
-
-        <View style={styles.card3}>
-          <View style={styles.h3Row}>
-            <Text style={styles.h3}>اختبار الانتهاء</Text>
-            <View style={[styles.badge, { backgroundColor: STATUS.withdrawn.bg }]}>
-              <Text style={[styles.badgeText, { color: STATUS.withdrawn.fg }]}>للمراجعة</Text>
-            </View>
-          </View>
-          <Text style={styles.cap}>بيغيّر تاريخ العضوية في النموذج عشان تشوف اللي بيحصل.</Text>
-          <View style={styles.tests}>
-            {TESTS.map(([k, icon, label]) => {
-              const on = test === k;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => runTest(k)}
-                  accessibilityState={{ selected: on }}
-                  style={[styles.test, on && styles.testOn]}>
-                  <Icon name={icon} size={16} color={on ? SD.earn : SD.ink} strokeWidth={2} />
-                  <Text style={[styles.testText, on && { color: SD.earn }]}>{label}</Text>
-                </Pressable>
-              );
-            })}
-            {test || changed ? (
-              <Pressable onPress={() => useMembershipStore.getState().reset()} style={styles.test}>
-                <Icon name="ret" size={16} color={SD.accent} strokeWidth={2} />
-                <Text style={[styles.testText, { color: SD.accent }]}>رجّعها زي ما كانت</Text>
-              </Pressable>
-            ) : null}
-          </View>
         </View>
       </ScrollView>
     </View>

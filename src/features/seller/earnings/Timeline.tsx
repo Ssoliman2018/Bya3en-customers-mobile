@@ -2,7 +2,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { type Commission, addDays, fmt } from '@/features/seller/demo';
+import { type Commission, addDays, fmt } from '@/features/seller/ledger';
 import { SD } from '@/features/seller/ui';
 import { fonts } from '@/theme';
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { dshort, fmt } from '@/features/seller/demo';
+import { dshort, fmt } from '@/features/seller/ledger';
 import { SD } from '@/features/seller/ui';
 import { colors, fonts } from '@/theme';
 

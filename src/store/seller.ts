@@ -5,10 +5,13 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 export type PayoutMethod = 'vf' | 'ip' | 'bank';
 
 export const PAYOUT_METHODS: Record<PayoutMethod, { name: string; bg: string; logo: string }> = {
-  vf: { name: 'فودافون كاش', bg: '#E60000', logo: 'VF' },
+  vf: { name: 'محفظة موبايل', bg: '#E60000', logo: 'VF' },
   ip: { name: 'إنستاباي', bg: '#5B2C83', logo: 'IP' },
   bank: { name: 'تحويل بنكي', bg: '#0E3A5C', logo: 'BK' },
 };
+
+/** Methods a new affiliate can pick (same as merchants: mobile wallet or InstaPay). */
+export const REGISTER_PAYOUT_METHODS: PayoutMethod[] = ['vf', 'ip'];
 
 export const GOVERNORATES = ['القاهرة', 'الجيزة', 'الإسكندرية', 'الدقهلية', 'الشرقية', 'أسيوط'];
 
@@ -18,6 +21,10 @@ export type SellerProfile = {
   phoneMasked: string;
   governorate: string;
   payoutMethod: PayoutMethod;
+  /** Masked payout account from the server (010 •••• 1234, ah•••@instapay). */
+  payoutAccount?: string | null;
+  /** Membership tier today: Starter is free, Pro and Elite are paid. */
+  tier?: 'starter' | 'pro' | 'elite';
   /** Applicants start as pending until an admin approves them. */
   status: 'pending' | 'active' | 'suspended' | 'rejected';
   joinedAt: string;
